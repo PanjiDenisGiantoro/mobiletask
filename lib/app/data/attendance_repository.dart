@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'auth_repository.dart';
 import 'ph_api.dart';
+import '../l10n/app_strings.dart';
 
 class AttendanceRecord {
   final int id;
@@ -146,7 +147,7 @@ class AttendanceRepository extends ChangeNotifier {
   Future<void> loadToday() async {
     await Future<void>.value(); // dipanggil dari initState
     if (!AuthRepository.instance.isLoggedIn) {
-      error = 'Silakan login untuk memakai absensi';
+      error = S.tr('Silakan login untuk memakai absensi', 'Please log in to use attendance');
       notifyListeners();
       return;
     }
@@ -168,9 +169,9 @@ class AttendanceRepository extends ChangeNotifier {
   /// sebagai [ApiException].
   Future<String> submit() async {
     final t = today;
-    if (t == null) throw const ApiException('Data absensi belum dimuat');
+    if (t == null) throw ApiException(S.tr('Data absensi belum dimuat', 'Attendance data has not loaded yet'));
     if (t.needsFace) {
-      throw const ApiException('Perusahaan mewajibkan verifikasi wajah. Fitur ini belum tersedia di aplikasi, silakan absen lewat web.');
+      throw ApiException(S.tr('Perusahaan mewajibkan verifikasi wajah. Fitur ini belum tersedia di aplikasi, silakan absen lewat web.', 'Your company requires face verification. This isn\'t available in the app yet, please check in via the web.'));
     }
     final body = <String, Object?>{};
     if (t.needsLocation) {
@@ -199,12 +200,12 @@ class AttendanceRepository extends ChangeNotifier {
 
   Future<Position> _position() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw const ApiException('GPS tidak aktif. Aktifkan lokasi lalu coba lagi.');
+      throw ApiException(S.tr('GPS tidak aktif. Aktifkan lokasi lalu coba lagi.', 'GPS is off. Turn on location and try again.'));
     }
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
     if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      throw const ApiException('Izin lokasi ditolak. Absensi perusahaan Anda mewajibkan lokasi.');
+      throw ApiException(S.tr('Izin lokasi ditolak. Absensi perusahaan Anda mewajibkan lokasi.', 'Location permission denied. Your company\'s attendance requires location.'));
     }
     return Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
   }

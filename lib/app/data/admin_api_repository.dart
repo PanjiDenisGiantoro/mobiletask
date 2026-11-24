@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'auth_repository.dart';
 import 'ph_api.dart';
+import '../l10n/app_strings.dart';
 
 class ApiRole {
   final int id;
@@ -477,8 +478,8 @@ class AdminApiRepository {
       },
     ).timeout(const Duration(seconds: 30));
     if (res.statusCode == 200) return res.bodyBytes;
-    if (res.statusCode == 403) throw const ApiException('Tidak memiliki izin access invoices', 403);
-    throw ApiException('Gagal mengunduh PDF invoice (HTTP ${res.statusCode})', res.statusCode);
+    if (res.statusCode == 403) throw ApiException(S.tr('Tidak memiliki izin access invoices', 'No permission to access invoices'), 403);
+    throw ApiException(S.tr('Gagal mengunduh PDF invoice (HTTP ${res.statusCode})', 'Failed to download invoice PDF (HTTP ${res.statusCode})'), res.statusCode);
   }
 }
 

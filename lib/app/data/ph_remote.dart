@@ -5,6 +5,7 @@ import 'ph_api.dart';
 import '../utils/ph_format.dart';
 import 'ph_models.dart';
 import 'ph_store.dart';
+import '../l10n/app_strings.dart';
 
 final _api = PhApi.instance;
 
@@ -72,7 +73,7 @@ extension PhRemote on PhStore {
     } on ApiException catch (e) {
       syncError = e.message;
     } catch (e) {
-      syncError = 'Gagal memuat data: $e';
+      syncError = S.tr('Gagal memuat data: $e', 'Failed to load data: $e');
     } finally {
       syncing = false;
       changed();
@@ -201,7 +202,7 @@ extension PhRemote on PhStore {
 
   Project _projectOf(TaskEntry task) {
     final p = task.projectId == 0 ? projectByName(task.project) : projectById(task.projectId);
-    if (p == null) throw const ApiException('Proyek task tidak ditemukan');
+    if (p == null) throw ApiException(S.tr('Proyek task tidak ditemukan', 'Task project not found'));
     return p;
   }
 
@@ -643,7 +644,7 @@ extension PhRemote on PhStore {
 
   Future<void> saveTicket(Ticket? existing, Map<String, Object?> v, {ApiFile? attachment}) async {
     final project = projectByName('${v['projectName'] ?? ''}');
-    if (project == null) throw const ApiException('Pilih proyek');
+    if (project == null) throw ApiException(S.tr('Pilih proyek', 'Select a project'));
     final milestoneId = project.milestones.where((m) => m.title == v['milestone']).firstOrNull?.id;
     final rawAssignees = v['assigneeIds'];
     final assigneeIds = <int>[
@@ -768,7 +769,7 @@ extension PhRemote on PhStore {
 
   Future<void> createRequest(Map<String, Object?> v) async {
     final project = projectByName(v['projectName'] as String);
-    if (project == null) throw const ApiException('Pilih proyek');
+    if (project == null) throw ApiException(S.tr('Pilih proyek', 'Select a project'));
     final res = await _api.post('/requests', {
       'project_id': project.id,
       'title': v['title'],

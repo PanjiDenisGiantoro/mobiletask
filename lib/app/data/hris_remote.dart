@@ -5,6 +5,7 @@ import 'ph_models.dart';
 import 'ph_remote.dart';
 import 'ph_store.dart';
 import '../widgets/ph_form.dart';
+import '../l10n/app_strings.dart';
 
 final _api = PhApi.instance;
 
@@ -17,7 +18,7 @@ extension HrisRemote on PhStore {
     // Biasanya dipanggil dari initState: tunda notifikasi sampai build selesai.
     await Future<void>.value();
     if (!AuthRepository.instance.isLoggedIn) {
-      hrisError = 'Silakan login untuk memakai HRIS';
+      hrisError = S.tr('Silakan login untuk memakai HRIS', 'Please log in to use HRIS');
       changed();
       return;
     }
@@ -72,7 +73,7 @@ extension HrisRemote on PhStore {
     } on ApiException catch (e) {
       hrisError = e.message;
     } catch (e) {
-      hrisError = 'Gagal memuat data HRIS: $e';
+      hrisError = S.tr('Gagal memuat data HRIS: $e', 'Failed to load HRIS data: $e');
     } finally {
       hrisSyncing = false;
       changed();

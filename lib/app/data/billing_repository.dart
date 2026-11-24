@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'auth_repository.dart';
 import 'ph_api.dart';
+import '../l10n/app_strings.dart';
 
 class StorageBreakdownItem {
   final String menu;
@@ -440,7 +441,7 @@ class BillingRepository extends ChangeNotifier {
     } on ApiException catch (e) {
       subscriptionError = e.message;
     } catch (_) {
-      subscriptionError = 'Gagal memuat status langganan';
+      subscriptionError = S.tr('Gagal memuat status langganan', 'Failed to load subscription status');
     } finally {
       subscriptionLoading = false;
       notifyListeners();
@@ -484,7 +485,7 @@ class BillingRepository extends ChangeNotifier {
     if (res is Map<String, dynamic>) {
       return BillingQuote.fromJson(res);
     }
-    throw const ApiException('Format quote tidak valid');
+    throw ApiException(S.tr('Format quote tidak valid', 'Invalid quote format'));
   }
 
   Future<BillingCheckoutResult> checkout(
@@ -506,7 +507,7 @@ class BillingRepository extends ChangeNotifier {
         order: data != null ? BillingOrder.fromJson(data) : null,
       );
     }
-    throw const ApiException('Gagal membuat transaksi checkout');
+    throw ApiException(S.tr('Gagal membuat transaksi checkout', 'Failed to create checkout transaction'));
   }
 
   Future<void> fetchOrders({int page = 1, int perPage = 15}) async {
@@ -529,7 +530,7 @@ class BillingRepository extends ChangeNotifier {
     } on ApiException catch (e) {
       ordersError = e.message;
     } catch (_) {
-      ordersError = 'Gagal memuat riwayat pembayaran';
+      ordersError = S.tr('Gagal memuat riwayat pembayaran', 'Failed to load payment history');
     } finally {
       ordersLoading = false;
       notifyListeners();
@@ -548,7 +549,7 @@ class BillingRepository extends ChangeNotifier {
       }
       return fresh;
     }
-    throw const ApiException('Detail order tidak ditemukan');
+    throw ApiException(S.tr('Detail order tidak ditemukan', 'Order details not found'));
   }
 
   Future<String> getPayUrl(String orderNumber) async {
@@ -557,7 +558,7 @@ class BillingRepository extends ChangeNotifier {
       final url = '${res['payment_url'] ?? ''}';
       if (url.isNotEmpty) return url;
     }
-    throw const ApiException('Link pembayaran tidak tersedia');
+    throw ApiException(S.tr('Link pembayaran tidak tersedia', 'Payment link not available'));
   }
 
   Future<Uint8List> downloadInvoiceBytes(String orderNumber) async {
@@ -575,9 +576,9 @@ class BillingRepository extends ChangeNotifier {
       return res.bodyBytes;
     }
     if (res.statusCode == 403) {
-      throw const ApiException('Anda tidak memiliki izin access billing untuk mengunduh invoice', 403);
+      throw ApiException(S.tr('Anda tidak memiliki izin access billing untuk mengunduh invoice', "You don't have billing access to download the invoice"), 403);
     }
-    throw ApiException('Gagal mengunduh invoice (HTTP ${res.statusCode})', res.statusCode);
+    throw ApiException(S.tr('Gagal mengunduh invoice (HTTP ${res.statusCode})', 'Failed to download invoice (HTTP ${res.statusCode})'), res.statusCode);
   }
 }
 

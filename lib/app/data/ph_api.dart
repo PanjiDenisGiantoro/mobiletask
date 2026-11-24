@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'auth_repository.dart';
+import '../l10n/app_strings.dart';
 
 /// File yang diunggah lewat [PhApi.upload].
 class ApiFile {
@@ -63,9 +64,9 @@ class PhApi {
     try {
       res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
     } on TimeoutException {
-      throw const ApiException('Unggah file terlalu lama, coba lagi');
+      throw ApiException(S.tr('Unggah file terlalu lama, coba lagi', 'File upload took too long, please try again'));
     } catch (_) {
-      throw const ApiException('Tidak dapat terhubung ke server');
+      throw ApiException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     return _handle(res, token);
   }
@@ -109,9 +110,9 @@ class PhApi {
       if (body != null) req.body = jsonEncode(body);
       res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 20)));
     } on TimeoutException {
-      throw const ApiException('Server tidak merespons, coba lagi');
+      throw ApiException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const ApiException('Tidak dapat terhubung ke server');
+      throw ApiException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     return _handle(res, token);
   }
@@ -129,10 +130,10 @@ class PhApi {
     final msg = decoded is Map ? _errorMessage(decoded) : null;
     throw ApiException(
       switch (res.statusCode) {
-        401 => 'Sesi berakhir, silakan login ulang',
-        403 => msg ?? 'Anda tidak punya akses untuk aksi ini',
-        404 => 'Data tidak ditemukan',
-        _ => msg ?? 'Permintaan gagal (${res.statusCode})',
+        401 => S.tr('Sesi berakhir, silakan login ulang', 'Session expired, please log in again'),
+        403 => msg ?? S.tr('Anda tidak punya akses untuk aksi ini', "You don't have access to this action"),
+        404 => S.tr('Data tidak ditemukan', 'Data not found'),
+        _ => msg ?? S.tr('Permintaan gagal (${res.statusCode})', 'Request failed (${res.statusCode})'),
       },
       res.statusCode,
     );

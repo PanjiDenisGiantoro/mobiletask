@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
 import '../services/push_notification_service.dart';
+import '../l10n/app_strings.dart';
 
 /// Base URL API ProjectHub Pro (Laravel, lihat /root/projecthub_pro/routes/api.php).
 const String kApiBaseUrl = 'https://flovig.com/api';
@@ -113,9 +114,9 @@ class AuthRepository {
           )
           .timeout(const Duration(seconds: 20));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
 
     final body = _decode(res.body);
@@ -128,9 +129,9 @@ class AuthRepository {
       unawaited(PushNotificationService.instance.syncTokenWithBackend());
       return _user!;
     }
-    if (res.statusCode == 422) throw const AuthException('Email atau password salah');
-    if (res.statusCode == 403) throw const AuthException('Akun Anda tidak aktif');
-    throw AuthException('${body['message'] ?? 'Login gagal (${res.statusCode})'}');
+    if (res.statusCode == 422) throw AuthException(S.tr('Email atau password salah', 'Incorrect email or password'));
+    if (res.statusCode == 403) throw AuthException(S.tr('Akun Anda tidak aktif', 'Your account is inactive'));
+    throw AuthException('${body['message'] ?? S.tr('Login gagal (${res.statusCode})', 'Login failed (${res.statusCode})')}');
   }
 
   /// Memulihkan sesi tersimpan saat aplikasi dibuka. Token divalidasi dan
@@ -205,9 +206,9 @@ class AuthRepository {
           .get(Uri.parse('$kApiBaseUrl/profile'), headers: _headers)
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200) {
@@ -216,7 +217,7 @@ class AuthRepository {
       await _persist(data);
       return _user!;
     }
-    throw AuthException('${body['message'] ?? 'Gagal memuat profil (${res.statusCode})'}');
+    throw AuthException('${body['message'] ?? S.tr('Gagal memuat profil (${res.statusCode})', 'Failed to load profile (${res.statusCode})')}');
   }
 
   /// Perbarui profil pengguna via `PUT /profile`.
@@ -236,9 +237,9 @@ class AuthRepository {
           .put(Uri.parse('$kApiBaseUrl/profile'), headers: _headers, body: jsonEncode(payload))
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200 || res.statusCode == 201) {
@@ -247,7 +248,7 @@ class AuthRepository {
       await _persist(data);
       return _user!;
     }
-    throw AuthException(_extractError(body, 'Gagal memperbarui profil (${res.statusCode})'));
+    throw AuthException(_extractError(body, S.tr('Gagal memperbarui profil (${res.statusCode})', 'Failed to update profile (${res.statusCode})')));
   }
 
   /// Unggah foto profil baru via `POST /profile/avatar` (multipart field `avatar`).
@@ -263,9 +264,9 @@ class AuthRepository {
     try {
       res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 30)));
     } on TimeoutException {
-      throw const AuthException('Unggah foto terlalu lama, coba lagi');
+      throw AuthException(S.tr('Unggah foto terlalu lama, coba lagi', 'Photo upload took too long, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200 || res.statusCode == 201) {
@@ -274,7 +275,7 @@ class AuthRepository {
       await _persist(data);
       return _user!;
     }
-    throw AuthException(_extractError(body, 'Gagal mengunggah foto profil (${res.statusCode})'));
+    throw AuthException(_extractError(body, S.tr('Gagal mengunggah foto profil (${res.statusCode})', 'Failed to upload profile photo (${res.statusCode})')));
   }
 
   /// Hapus foto profil saat ini via `DELETE /profile/avatar`.
@@ -285,9 +286,9 @@ class AuthRepository {
           .delete(Uri.parse('$kApiBaseUrl/profile/avatar'), headers: _headers)
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200) {
@@ -296,7 +297,7 @@ class AuthRepository {
       await _persist(data);
       return _user!;
     }
-    throw AuthException(_extractError(body, 'Gagal menghapus foto profil (${res.statusCode})'));
+    throw AuthException(_extractError(body, S.tr('Gagal menghapus foto profil (${res.statusCode})', 'Failed to delete profile photo (${res.statusCode})')));
   }
 
   /// Ubah password akun melalui `PUT /profile/password`.
@@ -316,9 +317,9 @@ class AuthRepository {
           .put(Uri.parse('$kApiBaseUrl/profile/password'), headers: _headers, body: jsonEncode(payload))
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200 || res.statusCode == 204) {
@@ -328,7 +329,7 @@ class AuthRepository {
       }
       return;
     }
-    throw AuthException(_extractError(body, 'Gagal memperbarui password (${res.statusCode})'));
+    throw AuthException(_extractError(body, S.tr('Gagal memperbarui password (${res.statusCode})', 'Failed to update password (${res.statusCode})')));
   }
 
   /// Kirim permintaan lupa password (`POST /auth/forgot-password`).
@@ -344,9 +345,9 @@ class AuthRepository {
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200 || res.statusCode == 201) {
@@ -358,7 +359,7 @@ class AuthRepository {
         resendAfter > 0 ? resendAfter : 60,
       );
     }
-    throw AuthException(_extractError(body, 'Gagal mengirim token reset (${res.statusCode})'));
+    throw AuthException(_extractError(body, S.tr('Gagal mengirim token reset (${res.statusCode})', 'Failed to send reset token (${res.statusCode})')));
   }
 
   /// Reset password menggunakan token 64 karakter dari email (`POST /auth/reset-password`).
@@ -383,16 +384,16 @@ class AuthRepository {
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const AuthException('Server tidak merespons, coba lagi');
+      throw AuthException(S.tr('Server tidak merespons, coba lagi', 'Server is not responding, please try again'));
     } catch (_) {
-      throw const AuthException('Tidak dapat terhubung ke server');
+      throw AuthException(S.tr('Tidak dapat terhubung ke server', 'Cannot connect to the server'));
     }
     final body = _decode(res.body);
     if (res.statusCode == 200 || res.statusCode == 201) {
       final msg = '${body['message'] ?? ''}'.trim();
       return msg.isNotEmpty ? msg : 'Password berhasil direset. Silakan login dengan password baru.';
     }
-    throw AuthException(_extractError(body, 'Gagal mereset password (${res.statusCode})'));
+    throw AuthException(_extractError(body, S.tr('Gagal mereset password (${res.statusCode})', 'Failed to reset password (${res.statusCode})')));
   }
 
   String _extractError(Map<String, dynamic> body, String fallback) {
@@ -420,12 +421,12 @@ class AuthRepository {
   /// yang tersimpan saat login manual sebelumnya.
   Future<AuthUser> loginWithBiometrics() async {
     if (kIsWeb) {
-      throw const AuthException('Login sidik jari hanya tersedia di aplikasi Android / iOS');
+      throw AuthException(S.tr('Login sidik jari hanya tersedia di aplikasi Android / iOS', 'Fingerprint login is only available in the Android / iOS app'));
     }
     final email = await _storage.read(key: _bioEmailKey);
     final pass = await _storage.read(key: _bioPasswordKey);
     if (email == null || email.isEmpty || pass == null || pass.isEmpty) {
-      throw const AuthException('Silakan login dengan email & password terlebih dahulu untuk mengaktifkan sidik jari');
+      throw AuthException(S.tr('Silakan login dengan email & password terlebih dahulu untuk mengaktifkan sidik jari', 'Please log in with email & password first to enable fingerprint'));
     }
 
     bool supported = false;
@@ -435,7 +436,7 @@ class AuthRepository {
       supported = false;
     }
     if (!supported) {
-      throw const AuthException('Perangkat ini tidak mendukung autentikasi biometrik / sidik jari');
+      throw AuthException(S.tr('Perangkat ini tidak mendukung autentikasi biometrik / sidik jari', 'This device does not support biometric / fingerprint authentication'));
     }
 
     final bool ok;
@@ -448,10 +449,10 @@ class AuthRepository {
         ),
       );
     } catch (e) {
-      throw AuthException('Autentikasi sidik jari gagal: $e');
+      throw AuthException(S.tr('Autentikasi sidik jari gagal: $e', 'Fingerprint authentication failed: $e'));
     }
     if (!ok) {
-      throw const AuthException('Verifikasi sidik jari dibatalkan');
+      throw AuthException(S.tr('Verifikasi sidik jari dibatalkan', 'Fingerprint verification cancelled'));
     }
     return login(email, pass);
   }

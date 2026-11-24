@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'auth_repository.dart';
+import '../l10n/app_strings.dart';
 
 class AiException implements Exception {
   final String message;
@@ -140,7 +141,7 @@ class AiAssistantRepository extends ChangeNotifier {
 
       if (res.statusCode == 401) {
         AuthRepository.instance.onSessionExpired?.call();
-        throw const AiException('Sesi login kedaluwarsa. Silakan masuk ulang.');
+        throw AiException(S.tr('Sesi login kedaluwarsa. Silakan masuk ulang.', 'Login session expired. Please sign in again.'));
       }
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -174,13 +175,13 @@ class AiAssistantRepository extends ChangeNotifier {
         }
       }
     } on TimeoutException {
-      throw const AiException(
-        'AI Assistant sedang sibuk/lambat merespons. Coba lagi sesaat lagi.',
+      throw AiException(
+        S.tr('AI Assistant sedang sibuk/lambat merespons. Coba lagi sesaat lagi.', 'AI Assistant is busy or slow to respond. Try again in a moment.'),
       );
     } on AiException {
       rethrow;
     } catch (_) {
-      throw const AiException('Tidak dapat terhubung ke AI Assistant.');
+      throw AiException(S.tr('Tidak dapat terhubung ke AI Assistant.', 'Cannot connect to AI Assistant.'));
     } finally {
       client.close();
     }
@@ -201,14 +202,14 @@ class AiAssistantRepository extends ChangeNotifier {
           )
           .timeout(const Duration(seconds: 30));
     } on TimeoutException {
-      throw const AiException('Server tidak merespons saat menjalankan aksi.');
+      throw AiException(S.tr('Server tidak merespons saat menjalankan aksi.', 'Server did not respond while running the action.'));
     } catch (_) {
-      throw const AiException('Tidak dapat terhubung ke server.');
+      throw AiException(S.tr('Tidak dapat terhubung ke server.', 'Cannot connect to the server.'));
     }
 
     if (res.statusCode == 401) {
       AuthRepository.instance.onSessionExpired?.call();
-      throw const AiException('Sesi login kedaluwarsa.');
+      throw AiException(S.tr('Sesi login kedaluwarsa.', 'Login session expired.'));
     }
 
     final body = _tryDecode(res.body);
@@ -248,7 +249,7 @@ class AiAssistantRepository extends ChangeNotifier {
     final msg = '${body['message'] ?? ''}'.trim();
     if (msg.isNotEmpty) return msg;
     if (status == 502) return 'AI Assistant sedang tidak tersedia.';
-    if (status == 504) return 'AI Assistant sedang sibuk/lambat merespons. Coba lagi sesaat lagi.';
-    return 'Gagal menghubungi AI Assistant ($status).';
+    if (status == 504) return S.tr('AI Assistant sedang sibuk/lambat merespons. Coba lagi sesaat lagi.', 'AI Assistant is busy or slow to respond. Try again in a moment.');
+    return S.tr('Gagal menghubungi AI Assistant ($status).', 'Failed to reach AI Assistant ($status).');
   }
 }
