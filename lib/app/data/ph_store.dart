@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'auth_repository.dart';
 import '../utils/ph_format.dart';
 import 'ph_models.dart';
@@ -28,14 +30,83 @@ class PhStore extends ChangeNotifier {
   /// Pengguna dari server (users.id sebagai string), diisi saat sync.
   final Map<String, PhUser> users = {};
 
+  /// ID company aktif milik user yang sedang login.
+  static String get activeCompanyId {
+    final raw = AuthRepository.instance.currentUser?.raw;
+    final comp = raw?['company'];
+    final cid = raw?['company_id'] ?? (comp is Map ? comp['id'] : null);
+    if (cid == null || '$cid' == 'null') return '';
+    return '$cid'.trim();
+  }
+
   String nameOf(String id) => users[id]?.name ?? '-';
-  List<PhUser> get staff => users.values.where((u) => !u.isClient).toList();
-  List<PhUser> get clients => users.values.where((u) => u.isClient).toList();
+
+  /// Daftar user (Member & Client) yang hanya berasal dari company aktif.
+  List<PhUser> get companyUsers {
+    final cid = activeCompanyId;
+    if (cid.isEmpty) return users.values.toList();
+    final projectMemberIds = <String>{
+      meId,
+      for (final p in projects) ...[
+        if (p.managerId.isNotEmpty) p.managerId,
+        if (p.clientId.isNotEmpty) p.clientId,
+        for (final m in p.members)
+          if (m.userId.isNotEmpty) m.userId,
+      ],
+    };
+    return users.values.where((u) {
+      if (u.companyId.isNotEmpty) return u.companyId == cid;
+      return projectMemberIds.contains(u.id);
+    }).toList();
+  }
+
+  List<PhUser> get staff => companyUsers.where((u) => !u.isClient).toList();
+  List<PhUser> get clients => companyUsers.where((u) => u.isClient).toList();
 
   void changed() => notifyListeners();
 
   // ------------------------------------------------------------ proyek
   final List<Project> projects = [];
+  final Set<int> favoriteProjectIds = {};
+  bool _favoritesLoaded = false;
+  static const _favStorageKey = 'ph_favorite_projects';
+
+  bool isFavoriteProject(int projectId) => favoriteProjectIds.contains(projectId);
+
+  Future<void> loadFavoriteProjects() async {
+    if (_favoritesLoaded) return;
+    _favoritesLoaded = true;
+    try {
+      const storage = FlutterSecureStorage();
+      final raw = await storage.read(key: _favStorageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          favoriteProjectIds
+            ..clear()
+            ..addAll(decoded.map((e) => int.tryParse('$e')).whereType<int>());
+          notifyListeners();
+        }
+      }
+    } catch (_) {
+      // Abaikan bila storage tidak tersedia
+    }
+  }
+
+  Future<void> toggleFavoriteProject(int projectId) async {
+    if (favoriteProjectIds.contains(projectId)) {
+      favoriteProjectIds.remove(projectId);
+    } else {
+      favoriteProjectIds.add(projectId);
+    }
+    notifyListeners();
+    try {
+      const storage = FlutterSecureStorage();
+      await storage.write(key: _favStorageKey, value: jsonEncode(favoriteProjectIds.toList()));
+    } catch (_) {
+      // Abaikan bila storage tidak tersedia
+    }
+  }
   // ID lokal dimulai jauh di atas ID server supaya tidak bentrok.
   int _id = 1000000;
   int nextId() => _id++;
