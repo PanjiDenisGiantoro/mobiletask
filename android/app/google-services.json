@@ -12,7 +12,20 @@
           "package_name": "com.flovig.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "836486190227-oq2ompekqhikvf1rt3p1i4593dlr5f0d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.flovig.app",
+            "certificate_hash": "56d3b15bccd8e72fc875ad7dd12e338413815c9a"
+          }
+        },
+        {
+          "client_id": "836486190227-5dj8qu8pai00eddbi25tmicmnak6mtdr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBBLxDvNGM4syGm44ou--RlCZUsm5CU48o"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "836486190227-5dj8qu8pai00eddbi25tmicmnak6mtdr.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

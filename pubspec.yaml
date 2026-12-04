@@ -71,6 +71,7 @@ dependencies:
   firebase_core: ^3.12.1
   firebase_messaging: ^15.2.4
   flutter_local_notifications: ^18.0.1
+  google_sign_in: ^6.2.2
 
 # image 4.11.0 (pulled in by pdf/printing) calls archive's ZLibDecoder.decodeLazy,
 # which doesn't exist on the archive ^4.0.9 version that pub otherwise resolves to.

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
 import '../services/push_notification_service.dart';
@@ -131,6 +132,71 @@ class AuthRepository {
     if (res.statusCode == 422) throw const AuthException('Email atau password salah');
     if (res.statusCode == 403) throw const AuthException('Akun Anda tidak aktif');
     throw AuthException('${body['message'] ?? 'Login gagal (${res.statusCode})'}');
+  }
+
+  static const _googleWebClientId =
+      '836486190227-5dj8qu8pai00eddbi25tmicmnak6mtdr.apps.googleusercontent.com';
+
+  /// Masuk dengan akun Google / Gmail (`POST /api/auth/google`).
+  Future<AuthUser> loginWithGoogle() async {
+    final googleSignIn = GoogleSignIn(
+      scopes: const ['email', 'profile'],
+      serverClientId: _googleWebClientId,
+    );
+
+    GoogleSignInAccount? account;
+    try {
+      await googleSignIn.signOut();
+      account = await googleSignIn.signIn();
+    } catch (e) {
+      throw AuthException('Gagal membuka login Google: $e');
+    }
+    if (account == null) {
+      throw const AuthException('Login Google dibatalkan');
+    }
+
+    final auth = await account.authentication;
+    final idToken = auth.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw const AuthException('Token Google tidak diperoleh. Pastikan SHA-1 & google-services.json sesuai.');
+    }
+
+    late final http.Response res;
+    try {
+      res = await http
+          .post(
+            Uri.parse('$kApiBaseUrl/auth/google'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'id_token': idToken,
+              if (auth.accessToken != null) 'access_token': auth.accessToken,
+              'email': account.email,
+              if (account.displayName != null) 'name': account.displayName,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const AuthException('Server tidak merespons, coba lagi');
+    } catch (_) {
+      throw const AuthException('Tidak dapat terhubung ke server');
+    }
+
+    final body = _decode(res.body);
+    if ((res.statusCode == 200 || res.statusCode == 201) && body['token'] is String) {
+      _token = body['token'] as String;
+      final userJson = (body['user'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
+      _user = AuthUser.fromJson(userJson);
+      await _persist(userJson);
+      unawaited(PushNotificationService.instance.syncTokenWithBackend());
+      return _user!;
+    }
+    if (res.statusCode == 404) {
+      throw const AuthException('Endpoint /api/auth/google belum tersedia di server backend.');
+    }
+    if (res.statusCode == 403) {
+      throw AuthException(_extractError(body, 'Akun Google ini belum terdaftar atau tidak aktif.'));
+    }
+    throw AuthException(_extractError(body, 'Login Google gagal (${res.statusCode})'));
   }
 
   /// Memulihkan sesi tersimpan saat aplikasi dibuka. Token divalidasi dan

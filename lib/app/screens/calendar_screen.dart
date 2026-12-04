@@ -18,6 +18,8 @@ class _CalEvent {
   final String colorHex;
   final Color color;
   final DateTime date;
+  final DateTime? endDate;
+  final String timeRange;
   final List<String> tags;
   final String category;
 
@@ -30,6 +32,8 @@ class _CalEvent {
     required this.colorHex,
     required this.color,
     required this.date,
+    this.endDate,
+    this.timeRange = '',
     this.tags = const [],
     this.category = '',
   });
@@ -418,7 +422,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
               for (final p in PhStore.instance.projects) (p.name, p.name),
             ],
           ),
-          PhField('date', 'Tanggal', type: PhFieldType.date, initial: defaultDate),
+          PhField('start_date', 'Tanggal Mulai', type: PhFieldType.date, required: true, initial: defaultDate),
+          const PhField('start_time', 'Jam Mulai', type: PhFieldType.time, required: true, initial: '09:00'),
+          PhField('end_date', 'Tanggal Selesai', type: PhFieldType.date, required: true, initial: defaultDate),
+          const PhField('end_time', 'Jam Selesai', type: PhFieldType.time, required: true, initial: '10:00'),
           const PhField(
             'color',
             'Warna Label',
@@ -434,28 +441,54 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ),
         ],
         onSave: (res) {
-          final date = _dateOnly(DateTime.tryParse('${res['date']}') ?? _selectedDay);
+          final startDate = _dateOnly(DateTime.tryParse('${res['start_date']}') ?? _selectedDay);
+          final parsedEnd = _dateOnly(DateTime.tryParse('${res['end_date']}') ?? startDate);
+          final endDate = parsedEnd.isBefore(startDate) ? startDate : parsedEnd;
+          final startTime = '${res['start_time'] ?? '09:00'}'.trim();
+          final endTime = '${res['end_time'] ?? '10:00'}'.trim();
+          final timeRange = (startTime.isNotEmpty && endTime.isNotEmpty)
+              ? '$startTime – $endTime'
+              : (startTime.isNotEmpty ? startTime : endTime);
           final colorKey = '${res['color'] ?? 'blue'}';
           final color = _colorPresets.firstWhere((c) => c.$1 == colorKey, orElse: () => _colorPresets[1]).$3;
           final type = '${res['type'] ?? 'event'}';
+          final baseId = 'custom-${DateTime.now().millisecondsSinceEpoch}';
+          final title = '${res['title'] ?? 'Agenda Baru'}';
+          final project = '${res['project'] ?? ''}';
+          final isMultiDay = endDate.isAfter(startDate);
+          final rangeTag = isMultiDay ? fmtDateRange(startDate, endDate) : null;
+
           if (mounted) {
             setState(() {
-              _events.putIfAbsent(date, () => []).add(
-                    _CalEvent(
-                      id: 'custom-${DateTime.now().millisecondsSinceEpoch}',
-                      title: '${res['title'] ?? 'Agenda Baru'}',
-                      type: type,
-                      project: '${res['project'] ?? ''}',
-                      status: 'scheduled',
-                      colorHex: colorKey,
-                      color: color,
-                      date: date,
-                      tags: [_typeLabels[type] ?? 'Event'],
-                      category: type,
-                    ),
-                  );
-              _selectedDay = date;
-              _focusedDay = date;
+              var cursor = startDate;
+              var guard = 0;
+              while (!cursor.isAfter(endDate) && guard < 90) {
+                final day = _dateOnly(cursor);
+                _events.putIfAbsent(day, () => []).add(
+                      _CalEvent(
+                        id: baseId,
+                        title: timeRange.isNotEmpty ? '$title ($timeRange)' : title,
+                        type: type,
+                        project: project,
+                        status: 'scheduled',
+                        colorHex: colorKey,
+                        color: color,
+                        date: day,
+                        endDate: endDate,
+                        timeRange: timeRange,
+                        tags: [
+                          _typeLabels[type] ?? 'Event',
+                          if (timeRange.isNotEmpty) timeRange,
+                          if (rangeTag != null) rangeTag,
+                        ],
+                        category: type,
+                      ),
+                    );
+                cursor = cursor.add(const Duration(days: 1));
+                guard++;
+              }
+              _selectedDay = startDate;
+              _focusedDay = startDate;
             });
           }
           return null;

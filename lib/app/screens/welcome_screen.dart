@@ -1,4 +1,5 @@
 import 'package:animate_do/animate_do.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -122,7 +123,7 @@ class WelcomeScreen extends StatelessWidget {
                   const SizedBox(height: AppSpacing.md),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                    child: _buildMenuRow(),
+                    child: _buildMenuRow(context),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   Padding(
@@ -215,7 +216,7 @@ class WelcomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildMenuRow() {
+  Widget _buildMenuRow(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: _menus
@@ -224,50 +225,183 @@ class WelcomeScreen extends StatelessWidget {
           .map((e) => FadeInUp(
                 delay: Duration(milliseconds: 100 * e.key),
                 duration: const Duration(milliseconds: 500),
-                child: _buildMenuItem(e.value),
+                child: _buildMenuItem(context, e.value),
               ))
           .toList(),
     );
   }
 
-  Widget _buildMenuItem(_WelcomeMenu menu) {
-    return Column(
-      children: [
-        Container(
-          width: 58,
-          height: 58,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: menu.accent.withValues(alpha: 0.25), width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+  void _onMenuTap(BuildContext context, _WelcomeMenu menu) {
+    final targetRoute = switch (menu.title) {
+      'Proyek' => '/projects',
+      'Tugas' => '/tasks',
+      'Tim' => '/members-clients',
+      'Laporan' => '/reports',
+      _ => '/home',
+    };
+    if (AuthRepository.instance.isLoggedIn) {
+      context.push(targetRoute);
+      return;
+    }
+
+    final desc = switch (menu.title) {
+      'Proyek' => 'Pantau progres, milestone, sprint, budget, dan dokumen proyek tim Anda secara real-time.',
+      'Tugas' => 'Kelola daftar tugas, prioritas, aktivitas berulang, dan tenggat waktu dalam satu papan.',
+      'Tim' => 'Lihat daftar member & client perusahaan Anda serta mulai obrolan langsung kapan saja.',
+      'Laporan' => 'Akses ringkasan kinerja, distribusi tugas, dan ekspor laporan PDF/Excel instan.',
+      _ => 'Masuk ke akun Flovig Anda untuk mulai bekerja.',
+    };
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Container(
+                width: 66,
+                height: 66,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: menu.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: menu.accent.withValues(alpha: 0.25)),
+                ),
+                child: SvgPicture.asset(menu.asset, fit: BoxFit.contain),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Menu ${menu.title}',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.grey900,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                desc,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.grey500),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _openLogin(context);
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary600,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppRadius.full),
+                          ),
+                        ),
+                        child: const Text(
+                          'Masuk untuk Membuka',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  InkWell(
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _quickLogin(context);
+                    },
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary50,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.primary200),
+                      ),
+                      child: defaultTargetPlatform == TargetPlatform.iOS
+                          ? const Icon(
+                              Icons.face_rounded,
+                              color: AppColors.primary600,
+                              size: 23,
+                            )
+                          : const AppIcon(
+                              AppIconType.fingerprint,
+                              color: AppColors.primary600,
+                              size: 22,
+                            ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          child: SvgPicture.asset(menu.asset, fit: BoxFit.contain),
         ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(999),
+      ),
+    );
+  }
+
+  Widget _buildMenuItem(BuildContext context, _WelcomeMenu menu) {
+    return InkWell(
+      onTap: () => _onMenuTap(context, menu),
+      borderRadius: BorderRadius.circular(18),
+      child: Column(
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: menu.accent.withValues(alpha: 0.25), width: 1.2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: SvgPicture.asset(menu.asset, fit: BoxFit.contain),
           ),
-          child: Text(
-            menu.title,
-            style: const TextStyle(
-              color: AppColors.grey900,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              menu.title,
+              style: const TextStyle(
+                color: AppColors.grey900,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -311,11 +445,17 @@ class WelcomeScreen extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: AppColors.accent400.withValues(alpha: 0.4)),
                 ),
-                child: const AppIcon(
-                  AppIconType.fingerprint,
-                  color: AppColors.accent400,
-                  size: 24,
-                ),
+                child: defaultTargetPlatform == TargetPlatform.iOS
+                    ? const Icon(
+                        Icons.face_rounded,
+                        color: AppColors.accent400,
+                        size: 25,
+                      )
+                    : const AppIcon(
+                        AppIconType.fingerprint,
+                        color: AppColors.accent400,
+                        size: 24,
+                      ),
               ),
             ),
           ],

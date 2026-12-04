@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -151,7 +152,9 @@ class _LoginFormScreenState extends State<LoginFormScreen> {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Tooltip(
-                          message: 'Login dengan Sidik Jari',
+                          message: defaultTargetPlatform == TargetPlatform.iOS
+                              ? 'Login dengan Face ID'
+                              : 'Login dengan Sidik Jari',
                           child: InkWell(
                             onTap: _loading ? null : _loginWithFingerprint,
                             borderRadius: BorderRadius.circular(AppRadius.full),
@@ -163,11 +166,17 @@ class _LoginFormScreenState extends State<LoginFormScreen> {
                                 shape: BoxShape.circle,
                                 border: Border.all(color: AppColors.accent400.withValues(alpha: 0.4)),
                               ),
-                              child: const AppIcon(
-                                AppIconType.fingerprint,
-                                color: AppColors.accent400,
-                                size: 23,
-                              ),
+                              child: defaultTargetPlatform == TargetPlatform.iOS
+                                  ? const Icon(
+                                      Icons.face_rounded,
+                                      color: AppColors.accent400,
+                                      size: 24,
+                                    )
+                                  : const AppIcon(
+                                      AppIconType.fingerprint,
+                                      color: AppColors.accent400,
+                                      size: 23,
+                                    ),
                             ),
                           ),
                         ),
@@ -218,12 +227,29 @@ class _LoginFormScreenState extends State<LoginFormScreen> {
     );
   }
 
+  Future<void> _loginWithGoogle() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      await AuthRepository.instance.loginWithGoogle();
+      if (!mounted) return;
+      context.go('/home');
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      if (e.message != 'Login Google dibatalkan') {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   Widget _buildGoogleButton() {
     return SizedBox(
       width: double.infinity,
       height: 52,
       child: OutlinedButton.icon(
-        onPressed: () {},
+        onPressed: _loading ? null : _loginWithGoogle,
         icon: SvgPicture.asset('assets/icons/google.svg', width: 20, height: 20),
         label: const Text('Masuk dengan Google',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.grey900)),
