@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'access_state.dart';
 import 'auth_repository.dart';
 import '../l10n/app_strings.dart';
 
@@ -146,6 +147,7 @@ class AiAssistantRepository extends ChangeNotifier {
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
         final rawBody = await res.stream.bytesToString();
+        AccessState.instance.inspect(res.statusCode, _tryDecode(rawBody));
         throw AiException(_extractError(rawBody, res.statusCode));
       }
 
@@ -221,6 +223,7 @@ class AiAssistantRepository extends ChangeNotifier {
         taskId: toInt(body['task_id']),
       );
     }
+    AccessState.instance.inspect(res.statusCode, body);
     throw AiException(_extractError(res.body, res.statusCode));
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../data/ph_api.dart';
 import '../data/ph_store.dart';
 import '../data/task_repository.dart';
@@ -21,6 +22,21 @@ class _CalEvent {
   final List<String> tags;
   final String category;
 
+  /// Event kalender buatan user (`source: custom`): bisa diubah/dihapus lewat API.
+  final int rawId;
+  final String description;
+  final DateTime? start;
+  final DateTime? end;
+  final String colorName;
+  final String meetLink;
+  final String creatorName;
+  final List<String> attendeeIds;
+  final List<String> attendeeNames;
+  final List<String> customTags;
+  final bool canEdit;
+
+  bool get isCustom => rawId > 0;
+
   const _CalEvent({
     required this.id,
     required this.title,
@@ -32,8 +48,32 @@ class _CalEvent {
     required this.date,
     this.tags = const [],
     this.category = '',
+    this.rawId = 0,
+    this.description = '',
+    this.start,
+    this.end,
+    this.colorName = 'blue',
+    this.meetLink = '',
+    this.creatorName = '',
+    this.attendeeIds = const [],
+    this.attendeeNames = const [],
+    this.customTags = const [],
+    this.canEdit = false,
   });
 }
+
+/// Warna event custom (sama dengan pilihan warna di kalender web).
+const _eventColors = <String, (String, Color)>{
+  'blue': ('Biru', Color(0xFF3B82F6)),
+  'green': ('Hijau', Color(0xFF10B981)),
+  'purple': ('Ungu', Color(0xFF8B5CF6)),
+  'orange': ('Oranye', Color(0xFFF97316)),
+  'pink': ('Pink', Color(0xFFEC4899)),
+  'red': ('Merah', Color(0xFFEF4444)),
+};
+
+const _eventCategories = ['Meeting', 'Task', 'Sprint', 'Milestone', 'Personal', 'Reminder'];
+const _eventTags = ['Important', 'Urgent', 'Work', 'Personal', 'Team', 'Client'];
 
 enum _CalViewMode { month, week, day, list }
 
@@ -130,10 +170,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (v == 0x10B981 || v == 0x059669 || v == 0x16A34A || status == 'done' || status == 'completed') {
       return 'green';
     }
-    if (v == 0xF59E0B || v == 0xD97706 || v == 0xEA580C || type == 'milestone' || type == 'ticket') {
+    if (v == 0xF59E0B || v == 0xD97706 || v == 0xEA580C || v == 0xF97316 || type == 'milestone' || type == 'ticket') {
       return 'amber';
     }
-    if (v == 0xF43F5E || v == 0xE11D48 || v == 0xEC4899 || type == 'sprint') {
+    if (v == 0xF43F5E || v == 0xE11D48 || v == 0xEC4899 || v == 0xEF4444 || type == 'sprint') {
       return 'pink';
     }
     if (v == 0x8B5CF6 || v == 0x7C3AED || v == 0x9333EA) {
@@ -158,9 +198,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _events.removeWhere((d, _) => d.year == month.year && d.month == month.month);
       for (final raw in list) {
         if (raw is! Map) continue;
-        final day = DateTime.tryParse('${raw['start'] ?? raw['date'] ?? ''}');
-        if (day == null) continue;
+        final parsedStart = DateTime.tryParse('${raw['start'] ?? raw['date'] ?? ''}');
+        if (parsedStart == null) continue;
+        final day = parsedStart.isUtc ? parsedStart.toLocal() : parsedStart;
         final props = raw['extendedProps'] as Map? ?? const {};
+        if ('${raw['source'] ?? props['source'] ?? ''}' == 'custom') {
+          final ev = _customEvent(raw, day);
+          _events.putIfAbsent(_dateOnly(day), () => []).add(ev);
+          continue;
+        }
         final type = '${props['type'] ?? raw['type'] ?? 'task'}'.toLowerCase();
         final status = '${props['status'] ?? raw['status'] ?? ''}'.toLowerCase();
         final project = '${props['project'] ?? raw['project'] ?? ''}';
@@ -203,6 +249,46 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _mergeStoreFallbackForMonth(month);
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Event buatan user dari `/calendar/events` (`source: custom`).
+  _CalEvent _customEvent(Map raw, DateTime start) {
+    DateTime? local(Object? v) {
+      final d = DateTime.tryParse('${v ?? ''}');
+      return d == null ? null : (d.isUtc ? d.toLocal() : d);
+    }
+
+    final colorName = '${raw['color'] ?? 'blue'}'.toLowerCase();
+    final color = _eventColors[colorName]?.$2 ?? const Color(0xFF3B82F6);
+    final category = '${raw['category'] ?? 'Meeting'}';
+    final customTags = [
+      if (raw['tags'] is List) ...(raw['tags'] as List).map((t) => '$t').where((t) => t.isNotEmpty),
+    ];
+    final attendees = raw['attendees'] is List ? (raw['attendees'] as List).whereType<Map>().toList() : const <Map>[];
+    final creator = raw['creator'] is Map ? raw['creator'] as Map : const {};
+    return _CalEvent(
+      id: '${raw['id']}',
+      rawId: int.tryParse('${raw['raw_id'] ?? ''}') ?? 0,
+      title: '${raw['title'] ?? '-'}',
+      type: 'event',
+      project: '',
+      status: 'scheduled',
+      colorHex: _colorKeyOf(color, 'event', ''),
+      color: color,
+      date: _dateOnly(start),
+      tags: [...customTags, category, 'Event'],
+      category: category,
+      description: '${raw['description'] ?? ''}',
+      start: start,
+      end: local(raw['end'] ?? raw['endTime']),
+      colorName: colorName,
+      meetLink: '${raw['google_meet_link'] ?? ''}'.replaceAll('null', ''),
+      creatorName: '${creator['name'] ?? ''}'.replaceAll('null', ''),
+      attendeeIds: [for (final a in attendees) '${a['id']}'],
+      attendeeNames: [for (final a in attendees) '${a['name'] ?? ''}'],
+      customTags: customTags,
+      canEdit: raw['can_edit'] == true,
+    );
   }
 
   /// Jika ada task/milestone/sprint/tiket di store lokal untuk bulan ini yang belum masuk,
@@ -373,6 +459,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   void _open(_CalEvent e) {
+    if (e.isCustom || e.type == 'event') {
+      _showEventDetail(e);
+      return;
+    }
     final dashIdx = e.id.indexOf('-');
     final id = dashIdx >= 0 ? e.id.substring(dashIdx + 1) : e.id;
     switch (e.type) {
@@ -386,83 +476,179 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
   }
 
-  Future<void> _openNewEventSheet() async {
-    final defaultDate = isoDate(_selectedDay);
+  Future<void> _openNewEventSheet() => _openEventForm();
+
+  String _fmtLocal(DateTime d) => '${isoDate(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  /// Form buat/ubah event kalender → `POST/PUT /calendar/events`. Meeting tanpa
+  /// Google Calendar terhubung tetap tersimpan, hanya tanpa link Google Meet.
+  Future<void> _openEventForm({_CalEvent? existing}) async {
+    final e = existing;
+    final baseDay = e?.start ?? DateTime(_selectedDay.year, _selectedDay.month, _selectedDay.day, 9);
+    final defaultStart = e?.start ?? baseDay;
+    final defaultEnd = e?.end ?? defaultStart.add(const Duration(hours: 1));
+    final staff = [for (final u in PhStore.instance.staff) if (u.id != PhStore.meId) (u.id, u.name)];
     await openPhForm(
       context,
       PhFormConfig(
-        title: 'New Event',
+        title: e == null ? 'Event Baru' : 'Ubah Event',
         saveLabel: 'Simpan Event',
+        doneMessage: e == null ? 'Event dibuat' : 'Event diperbarui',
+        note: 'Kategori Meeting otomatis dibuatkan link Google Meet bila akun terhubung ke Google Calendar; '
+            'kalau belum, event tetap tersimpan tanpa link Meet.',
         fields: [
-          const PhField('title', 'Judul Event / Agenda', required: true, hint: 'Contoh: Diskusi Urgent terkait Payment Gateway'),
-          const PhField(
-            'type',
-            'Kategori',
-            type: PhFieldType.select,
-            initial: 'event',
-            options: [
-              ('event', 'Event / Meeting'),
-              ('task', 'Task Deadline'),
-              ('milestone', 'Milestone'),
-              ('sprint', 'Sprint'),
-            ],
-          ),
-          PhField(
-            'project',
-            'Proyek (Opsional)',
-            type: PhFieldType.select,
-            required: false,
-            initial: PhStore.instance.projects.firstOrNull?.name ?? '',
-            options: [
-              const ('', '— Umum / Tanpa Proyek —'),
-              for (final p in PhStore.instance.projects) (p.name, p.name),
-            ],
-          ),
-          PhField('date', 'Tanggal', type: PhFieldType.date, initial: defaultDate),
-          const PhField(
-            'color',
-            'Warna Label',
-            type: PhFieldType.select,
-            initial: 'blue',
-            options: [
-              ('blue', 'Biru (Default / Task)'),
-              ('amber', 'Oranye (Urgent / Milestone)'),
-              ('pink', 'Pink (Sprint)'),
-              ('green', 'Hijau (Completed / Routine)'),
-              ('purple', 'Ungu (Review)'),
-            ],
-          ),
+          PhField('title', 'Judul Event / Agenda', required: true, initial: e?.title, hint: 'Contoh: Diskusi Urgent terkait Payment Gateway'),
+          PhField('category', 'Kategori', type: PhFieldType.select, initial: _eventCategories.contains(e?.category) ? e!.category : 'Meeting', options: [for (final c in _eventCategories) (c, c)]),
+          PhField('start', 'Mulai', type: PhFieldType.dateTime, required: true, initial: _fmtLocal(defaultStart)),
+          PhField('end', 'Selesai', type: PhFieldType.dateTime, required: true, initial: _fmtLocal(defaultEnd)),
+          PhField('description', 'Deskripsi', type: PhFieldType.multiline, initial: e?.description),
+          PhField('color', 'Warna Label', type: PhFieldType.select, initial: _eventColors.containsKey(e?.colorName) ? e!.colorName : 'blue', options: [for (final c in _eventColors.entries) (c.key, c.value.$1)]),
+          if (staff.isNotEmpty)
+            PhField('attendees', 'Peserta', type: PhFieldType.multi, options: staff, initial: <String>[...?e?.attendeeIds]),
+          PhField('tags', 'Tag', type: PhFieldType.multi, options: [for (final t in _eventTags) (t, t)], initial: <String>[...?e?.customTags.where(_eventTags.contains)]),
         ],
-        onSave: (res) {
-          final date = _dateOnly(DateTime.tryParse('${res['date']}') ?? _selectedDay);
-          final colorKey = '${res['color'] ?? 'blue'}';
-          final color = _colorPresets.firstWhere((c) => c.$1 == colorKey, orElse: () => _colorPresets[1]).$3;
-          final type = '${res['type'] ?? 'event'}';
-          if (mounted) {
+        onSave: (v) async {
+          final start = DateTime.tryParse('${v['start']}');
+          final end = DateTime.tryParse('${v['end']}');
+          if (start == null || end == null) return 'Isi waktu mulai dan selesai';
+          if (end.isBefore(start)) return 'Waktu selesai harus setelah waktu mulai';
+          final body = <String, Object?>{
+            'title': '${v['title']}'.trim(),
+            'description': '${v['description'] ?? ''}'.trim(),
+            'start_time': '${v['start']}',
+            'end_time': '${v['end']}',
+            'category': v['category'],
+            'color': v['color'],
+            'tags': [...?(v['tags'] as List?)],
+            'attendees': [for (final id in (v['attendees'] as List? ?? const [])) int.tryParse('$id')].whereType<int>().toList(),
+          };
+          try {
+            final res = e == null
+                ? await PhApi.instance.post('/calendar/events', body)
+                : await PhApi.instance.put('/calendar/events/${e.rawId}', body);
+            final warning = res is Map ? '${res['warning'] ?? ''}'.replaceAll('null', '') : '';
+            if (!mounted) return null;
+            final day = _dateOnly(start);
             setState(() {
-              _events.putIfAbsent(date, () => []).add(
-                    _CalEvent(
-                      id: 'custom-${DateTime.now().millisecondsSinceEpoch}',
-                      title: '${res['title'] ?? 'Agenda Baru'}',
-                      type: type,
-                      project: '${res['project'] ?? ''}',
-                      status: 'scheduled',
-                      colorHex: colorKey,
-                      color: color,
-                      date: date,
-                      tags: [_typeLabels[type] ?? 'Event'],
-                      category: type,
-                    ),
-                  );
-              _selectedDay = date;
-              _focusedDay = date;
+              _selectedDay = day;
+              _focusedDay = day;
             });
+            await _loadMonth(day, force: true);
+            if (e != null && (e.date.year != day.year || e.date.month != day.month)) {
+              await _loadMonth(e.date, force: true);
+            }
+            if (warning.isNotEmpty && mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(warning), duration: const Duration(seconds: 6), backgroundColor: const Color(0xFFB45309)),
+              );
+            }
+            return null;
+          } on ApiException catch (err) {
+            return err.message;
           }
-          return null;
         },
       ),
     );
   }
+
+  Future<void> _deleteEvent(_CalEvent e) async {
+    final ok = await phConfirm(context, title: 'Hapus Event?', message: '"${e.title}" akan dihapus dan peserta mendapat notifikasi pembatalan.');
+    if (!ok || !mounted) return;
+    try {
+      await PhApi.instance.delete('/calendar/events/${e.rawId}');
+      if (!mounted) return;
+      await _loadMonth(e.date, force: true);
+      if (mounted) phToast(context, 'Event dihapus');
+    } on ApiException catch (err) {
+      if (mounted) phToast(context, err.message);
+    }
+  }
+
+  /// Detail event custom: waktu, link Meet, peserta, dan aksi ubah/hapus untuk pembuat.
+  Future<void> _showEventDetail(_CalEvent e) async {
+    String time(DateTime? d) => d == null ? '-' : '${fmtDate(isoDate(d))} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Container(width: 10, height: 10, decoration: BoxDecoration(color: e.color, shape: BoxShape.circle)),
+                const SizedBox(width: 8),
+                Text(e.category, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
+              ]),
+              const SizedBox(height: 6),
+              Text(e.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+              const SizedBox(height: 12),
+              _detailRow(Icons.schedule_rounded, '${time(e.start)} – ${time(e.end)}'),
+              if (e.creatorName.isNotEmpty) _detailRow(Icons.person_outline_rounded, 'Dibuat oleh ${e.creatorName}'),
+              if (e.attendeeNames.isNotEmpty) _detailRow(Icons.groups_outlined, e.attendeeNames.join(', ')),
+              if (e.customTags.isNotEmpty) _detailRow(Icons.sell_outlined, e.customTags.join(', ')),
+              if (e.description.isNotEmpty) _detailRow(Icons.notes_rounded, e.description),
+              if (e.meetLink.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.pop(ctx, 'meet'),
+                    icon: const Icon(Icons.videocam_outlined),
+                    label: const Text('Gabung Google Meet'),
+                  ),
+                ),
+              ] else if (e.category.toLowerCase() == 'meeting')
+                _detailRow(Icons.videocam_off_outlined, 'Belum ada link Google Meet (Google Calendar belum terhubung).'),
+              if (e.canEdit) ...[
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx, 'delete'),
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text('Hapus'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(ctx, 'edit'),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Ubah'),
+                    ),
+                  ),
+                ]),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'meet':
+        final uri = Uri.tryParse(e.meetLink);
+        if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+      case 'edit':
+        await _openEventForm(existing: e);
+      case 'delete':
+        await _deleteEvent(e);
+    }
+  }
+
+  Widget _detailRow(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 17, color: const Color(0xFF64748B)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13, height: 1.4, color: Color(0xFF334155)))),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {

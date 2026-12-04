@@ -17,7 +17,11 @@ class TaskEntry {
 
   /// Kolom papan task: todo | in_progress | review | done (tabel tasks.status).
   String status;
+  /// Assignee utama (tasks.assigned_to).
   String assignedTo;
+
+  /// Semua assignee task (relasi members); assignee utama selalu ikut.
+  List<String> assigneeIds;
   String milestone;
   String sprint;
   String startDate;
@@ -42,6 +46,7 @@ class TaskEntry {
     bool done = false,
     String? status,
     this.assignedTo = '',
+    List<String>? assigneeIds,
     this.milestone = '',
     this.sprint = '',
     this.startDate = '',
@@ -53,11 +58,15 @@ class TaskEntry {
     this.createdBy = '',
     List<TaskDependency>? dependencies,
     List<TaskComment>? comments,
-  })  : status = status ?? (done ? 'done' : 'todo'),
+  })  : assigneeIds = assigneeIds ?? (assignedTo.isEmpty ? [] : [assignedTo]),
+        status = status ?? (done ? 'done' : 'todo'),
         dependencies = dependencies ?? [],
         comments = comments ?? [];
 
   bool get done => status == 'done';
+
+  /// True bila [userId] assignee utama atau salah satu anggota task.
+  bool isAssignedTo(String userId) => userId.isNotEmpty && (assignedTo == userId || assigneeIds.contains(userId));
   set done(bool value) => status = value ? 'done' : (status == 'done' ? 'todo' : status);
 }
 

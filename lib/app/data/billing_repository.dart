@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'access_state.dart';
 import 'auth_repository.dart';
 import 'ph_api.dart';
 import '../l10n/app_strings.dart';
@@ -134,6 +135,12 @@ class BillingPackage {
   final List<String> features;
   final bool isOwned;
 
+  /// Paket Custom privat milik perusahaan (dibuat lewat web): biaya tambahan
+  /// storage/project per bulan di luar harga per user.
+  final int addonMonthly;
+  final int addonYearly;
+  final bool isCustom;
+
   const BillingPackage({
     required this.id,
     this.slug = '',
@@ -151,7 +158,24 @@ class BillingPackage {
     this.ctaType = 'register',
     this.features = const [],
     this.isOwned = false,
+    this.addonMonthly = 0,
+    this.addonYearly = 0,
+    this.isCustom = false,
   });
+
+  /// Rentang user paket, mis. "9–49 user" / "200+ user".
+  String get userRangeLabel {
+    if (maxUsers == null) return '$minUsers+ user';
+    if (minUsers <= 1) return 'Hingga $maxUsers user';
+    return '$minUsers–$maxUsers user';
+  }
+
+  /// Ringkasan kuota untuk kartu harga: user · project · storage.
+  String get quotaLabel => [
+        userRangeLabel,
+        maxProjects == null ? 'Project tanpa batas' : '$maxProjects project',
+        if (storageLabel.isNotEmpty) 'Storage $storageLabel',
+      ].join(' · ');
 
   factory BillingPackage.fromJson(Map<String, dynamic> j) {
     return BillingPackage(
@@ -173,6 +197,9 @@ class BillingPackage {
         for (final f in (j['features'] as List? ?? const [])) '$f',
       ],
       isOwned: j['is_owned'] == true || j['is_owned'] == 1,
+      addonMonthly: _toInt(j['addon_monthly']),
+      addonYearly: _toInt(j['addon_yearly']),
+      isCustom: j['is_custom'] == true || j['is_custom'] == 1,
     );
   }
 }
@@ -233,6 +260,7 @@ class BillingQuote {
   final int pricePerUser;
   final int gross;
   final String promoName;
+  final String promoCode;
   final int discount;
   final int subtotal;
   final int ppnRate;
@@ -241,6 +269,13 @@ class BillingQuote {
   final int durationDays;
   final List<BillingFeeOption> fees;
 
+  /// Harga user × bulan, dan biaya tambahan paket Custom (storage/project).
+  final int usersSubtotal;
+  final int addon;
+
+  /// Kode promo diketik tapi tidak terpakai → alasannya dari server.
+  final String promoError;
+
   const BillingQuote({
     this.users = 1,
     this.cycle = 'monthly',
@@ -248,6 +283,7 @@ class BillingQuote {
     this.pricePerUser = 0,
     this.gross = 0,
     this.promoName = '',
+    this.promoCode = '',
     this.discount = 0,
     this.subtotal = 0,
     this.ppnRate = 11,
@@ -255,6 +291,9 @@ class BillingQuote {
     this.total = 0,
     this.durationDays = 30,
     this.fees = const [],
+    this.usersSubtotal = 0,
+    this.addon = 0,
+    this.promoError = '',
   });
 
   factory BillingQuote.fromJson(Map<String, dynamic> j) {
@@ -267,6 +306,7 @@ class BillingQuote {
       pricePerUser: _toInt(q['price_per_user']),
       gross: _toInt(q['gross']),
       promoName: '${promo?['name'] ?? ''}',
+      promoCode: '${promo?['code'] ?? ''}',
       discount: _toInt(q['discount']),
       subtotal: _toInt(q['subtotal']),
       ppnRate: _toInt(q['ppn_rate'], 11),
@@ -277,6 +317,9 @@ class BillingQuote {
         for (final f in (j['fees'] as List? ?? const []))
           if (f is Map<String, dynamic>) BillingFeeOption.fromJson(f),
       ],
+      usersSubtotal: _toInt(q['users_subtotal'], _toInt(q['gross'])),
+      addon: _toInt(q['addon']),
+      promoError: j['promo_error'] is String ? j['promo_error'] as String : '',
     );
   }
 }
@@ -436,6 +479,9 @@ class BillingRepository extends ChangeNotifier {
       if (res is Map<String, dynamic>) {
         final data = res['data'] is Map<String, dynamic> ? res['data'] as Map<String, dynamic> : res;
         subscription = BillingSubscription.fromJson(data);
+        final sub = subscription!;
+        // Masa aktif habis → aplikasi hanya-lihat (server tetap jadi acuan lewat /auth/me & 403 read_only).
+        AccessState.instance.set(sub.isExpired && !sub.isLifetime);
       }
       subscriptionError = null;
     } on ApiException catch (e) {
@@ -479,8 +525,13 @@ class BillingRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<BillingQuote> fetchQuote(int packageId, {int? users, String cycle = 'monthly'}) async {
-    final query = <String>['cycle=$cycle', if (users != null) 'users=$users'];
+  Future<BillingQuote> fetchQuote(int packageId, {int? users, String cycle = 'monthly', String promoCode = ''}) async {
+    final code = promoCode.trim();
+    final query = <String>[
+      'cycle=$cycle',
+      if (users != null) 'users=$users',
+      if (code.isNotEmpty) 'promo_code=${Uri.encodeQueryComponent(code)}',
+    ];
     final res = await _api.get('/billing/packages/$packageId/quote?${query.join('&')}');
     if (res is Map<String, dynamic>) {
       return BillingQuote.fromJson(res);
@@ -493,11 +544,13 @@ class BillingRepository extends ChangeNotifier {
     required int users,
     required String cycle,
     required String paymentMethod,
+    String promoCode = '',
   }) async {
     final res = await _api.post('/billing/checkout/$packageId', {
       'users': users,
       'cycle': cycle,
       'payment_method': paymentMethod,
+      if (promoCode.trim().isNotEmpty) 'promo_code': promoCode.trim(),
     });
     if (res is Map<String, dynamic>) {
       final data = res['data'] is Map<String, dynamic> ? res['data'] as Map<String, dynamic> : null;

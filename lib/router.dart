@@ -55,7 +55,11 @@ CustomTransitionPage<void> _slideUpPage(GoRouterState state, Widget child) {
   );
 }
 
+/// Navigator root, dipakai popup global (mis. mode hanya-lihat) di luar konteks layar.
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final GoRouter appRouter = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: '/',
   routes: [
     GoRoute(path: '/', builder: (context, state) => const SplashScreen()),

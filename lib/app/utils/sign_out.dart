@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../theme/app_theme.dart';
+import '../data/access_state.dart';
 import '../data/auth_repository.dart';
 import '../data/billing_repository.dart';
 import '../data/shift_repository.dart';
@@ -45,4 +46,5 @@ void clearAccountData() {
   AttendanceRepository.instance.clear();
   ChatRepository.instance.clear();
   AiAssistantRepository.instance.clear();
+  AccessState.instance.clear();
 }

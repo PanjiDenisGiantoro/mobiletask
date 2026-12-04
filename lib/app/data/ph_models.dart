@@ -62,6 +62,9 @@ class Sprint {
   String milestone;
   String leadId;
   String priority;
+
+  /// users.id pembuat sprint (created_by).
+  String createdBy;
   Sprint({
     required this.id,
     this.milestoneId = 0,
@@ -73,6 +76,7 @@ class Sprint {
     this.milestone = '',
     this.leadId = '',
     this.priority = '',
+    this.createdBy = '',
   });
 }
 

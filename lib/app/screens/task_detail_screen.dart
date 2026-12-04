@@ -56,7 +56,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   final _points = TextEditingController();
   final _comment = TextEditingController();
 
-  String _status = 'todo', _priority = 'medium', _assignee = '', _milestone = '', _sprint = '', _start = '', _due = '';
+  String _status = 'todo', _priority = 'medium', _milestone = '', _sprint = '', _start = '', _due = '';
+  List<String> _assignees = [];
   bool _dirty = false, _saving = false, _preview = false;
   String _feed = 'all';
 
@@ -77,7 +78,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   void _load(TaskEntry t) {
     _status = t.status;
     _priority = t.priority.name;
-    _assignee = t.assignedTo;
+    _assignees = [...t.assigneeIds];
     _milestone = t.milestone;
     _sprint = t.sprint;
     _start = t.startDate;
@@ -222,30 +223,35 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     ]);
   }
 
+  /// Task bisa punya beberapa assignee; yang pertama = assignee utama (assigned_to).
   Widget _assigneeRow(bool editable) => Row(children: [
         const Icon(Icons.person_outline_rounded, size: 18, color: _slate400),
         const SizedBox(width: 10),
         Expanded(
           child: Wrap(spacing: 8, runSpacing: 8, children: [
-            if (_assignee.isNotEmpty)
+            for (final id in _assignees)
               Container(
                 padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
                 decoration: BoxDecoration(color: _blue50, borderRadius: BorderRadius.circular(AppRadius.full), border: Border.all(color: const Color(0xFFDBEAFE))),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  PhAvatar(_assignee, size: 22),
+                  PhAvatar(id, size: 22),
                   const SizedBox(width: 6),
-                  Text(_store.nameOf(_assignee), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _slate700)),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(_store.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _slate700)),
+                  ),
                   if (editable) ...[
                     const SizedBox(width: 4),
-                    InkResponse(onTap: () => _set(() => _assignee = ''), radius: 12, child: const Icon(Icons.close_rounded, size: 14, color: _slate400)),
+                    InkResponse(onTap: () => _set(() => _assignees.remove(id)), radius: 12, child: const Icon(Icons.close_rounded, size: 14, color: _slate400)),
                   ],
                 ]),
               ),
             if (editable)
-              _GhostChip(_assignee.isEmpty ? 'Add Assignee' : 'Change', onTap: () async {
-                final v = await _pick('Assignee', [for (final u in _store.staff) (u.id, u.name)], _assignee,
-                    leading: (id) => PhAvatar(id, size: 26));
-                if (v != null) _set(() => _assignee = v);
+              _GhostChip('Add Assignee', onTap: () async {
+                final options = [for (final u in _store.staff) if (!_assignees.contains(u.id)) (u.id, u.name)];
+                if (options.isEmpty) return phToast(context, 'Semua anggota sudah ditugaskan');
+                final v = await _pick('Assignee', options, '', leading: (id) => PhAvatar(id, size: 26));
+                if (v != null && v.isNotEmpty) _set(() => _assignees.add(v));
               }),
           ]),
         ),
@@ -561,7 +567,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       await _store.updateTask(t, {
         'title': _title.text.trim(),
         'description': _desc.text.trim(),
-        'assignedTo': _assignee,
+        'assigneeIds': _assignees,
         'milestone': _milestone,
         'sprint': _sprint,
         'priority': _priority,

@@ -39,6 +39,7 @@ class _TasksScreenState extends State<TasksScreen> {
   String _taskStatus = 'all';
   String _taskPriority = 'all';
   String _taskAssignee = 'all';
+  String _taskCreator = 'all';
   String _taskProject = 'all';
   String _taskSearch = '';
   bool _taskKanbanView = false;
@@ -46,6 +47,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   // Filter & Pagination Tab Sprint
   String _sprintStatus = 'all';
+  String _sprintCreator = 'all';
   int _sprintPage = 1;
 
   // Filter Tab Recurring
@@ -54,6 +56,7 @@ class _TasksScreenState extends State<TasksScreen> {
   // Filter & Pagination Tab Ticket
   String _ticketStatus = 'all';
   String _ticketPriority = 'all';
+  String _ticketCreator = 'all';
   int _ticketPage = 1;
 
   PhStore get _store => PhStore.instance;
@@ -125,7 +128,8 @@ class _TasksScreenState extends State<TasksScreen> {
         };
         if (p != _taskPriority) return false;
       }
-      if (_taskAssignee != 'all' && t.assignedTo != _taskAssignee) return false;
+      if (_taskAssignee != 'all' && !t.isAssignedTo(_taskAssignee)) return false;
+      if (_taskCreator != 'all' && t.createdBy != _taskCreator) return false;
       if (_taskProject != 'all' && t.project != _taskProject) return false;
       return true;
     }).toList();
@@ -136,6 +140,7 @@ class _TasksScreenState extends State<TasksScreen> {
   List<_SprintWithProject> get _filteredSprints {
     return _allSprints.where((item) {
       if (_sprintStatus != 'all' && item.sprint.status != _sprintStatus) return false;
+      if (_sprintCreator != 'all' && item.sprint.createdBy != _sprintCreator) return false;
       return true;
     }).toList();
   }
@@ -144,6 +149,7 @@ class _TasksScreenState extends State<TasksScreen> {
     final list = _tickets.where((t) {
       if (_ticketStatus != 'all' && t.status != _ticketStatus) return false;
       if (_ticketPriority != 'all' && t.priority != _ticketPriority) return false;
+      if (_ticketCreator != 'all' && t.reporterId != _ticketCreator) return false;
       return true;
     }).toList();
     list.sort((a, b) => b.id.compareTo(a.id));
@@ -350,12 +356,28 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
+  /// Filter "Dibuat Oleh" (sama dengan web Work Activities).
+  Widget _creatorFilterPill(List<String> userIds, String value, ValueChanged<String> onSelected) {
+    return _dropdownFilterPill(
+      valueLabel: value == 'all' ? 'Dibuat Oleh' : _store.nameOf(value),
+      active: value != 'all',
+      items: [
+        const ('all', 'Semua Pembuat'),
+        if (PhStore.meId.isNotEmpty) (PhStore.meId, 'Saya'),
+        for (final uid in userIds)
+          if (uid != PhStore.meId) (uid, _store.nameOf(uid)),
+      ],
+      onSelected: onSelected,
+    );
+  }
+
   // ===========================================================================
   // TAB 1: TASK
   // ===========================================================================
   Widget _buildTaskTab() {
     final tasks = _filteredTasks;
-    final assigneeIds = _tasks.map((t) => t.assignedTo).where((id) => id.isNotEmpty).toSet().toList();
+    final assigneeIds = {for (final t in _tasks) ...t.assigneeIds}.where((id) => id.isNotEmpty).toList();
+    final creatorIds = _tasks.map((t) => t.createdBy).where((id) => id.isNotEmpty).toSet().toList();
     final projectNames = _store.projects.map((p) => p.name).toSet().toList();
 
     return Column(
@@ -409,6 +431,10 @@ class _TasksScreenState extends State<TasksScreen> {
                 _taskPage = 1;
               }),
             ),
+            _creatorFilterPill(creatorIds, _taskCreator, (v) => setState(() {
+                  _taskCreator = v;
+                  _taskPage = 1;
+                })),
             _dropdownFilterPill(
               valueLabel: _taskProject == 'all' ? 'Filter Proyek' : _taskProject,
               active: _taskProject != 'all',
@@ -644,7 +670,11 @@ class _TasksScreenState extends State<TasksScreen> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        _store.nameOf(t.assignedTo),
+                        [
+                          _store.nameOf(t.assignedTo),
+                          if (t.assigneeIds.length > 1) '+${t.assigneeIds.length - 1}',
+                          if (t.createdBy.isNotEmpty) '· oleh ${t.createdBy == PhStore.meId ? 'Saya' : _store.nameOf(t.createdBy)}',
+                        ].join(' '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
@@ -778,6 +808,10 @@ class _TasksScreenState extends State<TasksScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
         _dropdownFilterPill(
           valueLabel: _sprintStatus == 'all' ? 'Semua Status' : _sprintStatus.toUpperCase(),
           active: _sprintStatus != 'all',
@@ -791,6 +825,16 @@ class _TasksScreenState extends State<TasksScreen> {
             _sprintStatus = v;
             _sprintPage = 1;
           }),
+        ),
+          _creatorFilterPill(
+            {for (final e in _allSprints) e.sprint.createdBy}.where((id) => id.isNotEmpty).toList(),
+            _sprintCreator,
+            (v) => setState(() {
+              _sprintCreator = v;
+              _sprintPage = 1;
+            }),
+          ),
+          ],
         ),
         const SizedBox(height: 12),
         if (sprints.isEmpty)
@@ -1088,6 +1132,14 @@ class _TasksScreenState extends State<TasksScreen> {
               ],
               onSelected: (v) => setState(() {
                 _ticketPriority = v;
+                _ticketPage = 1;
+              }),
+            ),
+            _creatorFilterPill(
+              _tickets.map((t) => t.reporterId).where((id) => id.isNotEmpty).toSet().toList(),
+              _ticketCreator,
+              (v) => setState(() {
+                _ticketCreator = v;
                 _ticketPage = 1;
               }),
             ),

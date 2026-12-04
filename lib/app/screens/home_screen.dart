@@ -978,7 +978,7 @@ class _DashboardBodyState extends State<_DashboardBody> {
 
   String? get _openTaskBadge {
     final me = PhStore.meId;
-    final n = TaskRepository.instance.tasks.where((t) => !t.done && t.assignedTo == me).length;
+    final n = TaskRepository.instance.tasks.where((t) => !t.done && t.isAssignedTo(me)).length;
     return n == 0 ? null : '$n';
   }
 
@@ -1298,7 +1298,7 @@ class _DashboardBodyState extends State<_DashboardBody> {
     for (final t in TaskRepository.instance.tasks) {
       if (t.done) continue;
       final inMyProject = t.projectId > 0 && joinedIds.contains(t.projectId);
-      final assignedToMe = t.assignedTo == meId;
+      final assignedToMe = t.isAssignedTo(meId);
       if (!inMyProject && !assignedToMe) continue;
       final nid = '${scope}_task_${t.id}_${t.status}';
       if (settings.isNotificationRead(nid)) continue;

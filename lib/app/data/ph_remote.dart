@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'access_state.dart';
 import 'auth_repository.dart';
 import 'task_repository.dart';
 import '../widgets/task_tile.dart';
@@ -25,6 +27,7 @@ extension PhRemote on PhStore {
     changed();
     try {
       _registerMe();
+      unawaited(_refreshAccess());
       await _loadUsers();
 
       final projectJson = await _api.getAll('/projects');
@@ -81,6 +84,41 @@ extension PhRemote on PhStore {
   }
 
   // ------------------------------------------------------------ proyek
+
+  /// Muat project arsip (`/projects?archived=1`); default `/projects` menyembunyikannya.
+  Future<void> loadArchivedProjects() async {
+    archivedLoading = true;
+    changed();
+    try {
+      final list = await _api.getAll('/projects?archived=1');
+      archivedProjects
+        ..clear()
+        ..addAll([for (final j in list) _project(j)]..sort((a, b) => b.id.compareTo(a.id)));
+    } finally {
+      archivedLoading = false;
+      changed();
+    }
+  }
+
+  /// Arsipkan project (pengganti hapus — DELETE project ditolak server).
+  Future<void> archiveProject(Project p) async {
+    await _api.post('/projects/${p.id}/archive');
+    projects.removeWhere((e) => e.id == p.id);
+    archivedProjects
+      ..removeWhere((e) => e.id == p.id)
+      ..insert(0, p);
+    _tasks.replaceAll(_tasks.tasks.where((t) => t.projectId != p.id).toList());
+    tickets.removeWhere((t) => t.projectId == p.id);
+    changed();
+  }
+
+  /// Aktifkan kembali project arsip, lalu muat ulang supaya task/tiketnya ikut tampil.
+  Future<void> unarchiveProject(Project p) async {
+    await _api.post('/projects/${p.id}/unarchive');
+    archivedProjects.removeWhere((e) => e.id == p.id);
+    changed();
+    await sync();
+  }
 
   Future<void> saveProject(Project? existing, Map<String, Object?> body) async {
     final payload = {
@@ -146,10 +184,20 @@ extension PhRemote on PhStore {
 
   // ------------------------------------------------------------ task
 
-  Map<String, Object?> _taskPayload(Project project, Map<String, Object?> v) => {
+  Map<String, Object?> _taskPayload(Project project, Map<String, Object?> v) {
+    // Multi-assignee: member_ids[] = semua assignee, assigned_to = assignee utama (pertama).
+    final rawIds = v['assigneeIds'];
+    final memberIds = <int>[
+      if (rawIds is List)
+        for (final id in rawIds)
+          if (_intOrNull(id) != null) _intOrNull(id)!,
+    ];
+    final primary = memberIds.firstOrNull ?? _intOrNull(v['assignedTo']);
+    return {
         'title': v['title'],
         'description': _nullIfEmpty(v['description']),
-        'assigned_to': _intOrNull(v['assignedTo']),
+        'assigned_to': primary,
+        if (rawIds is List) 'member_ids': memberIds,
         'milestone_id': project.milestones.where((m) => m.title == v['milestone']).firstOrNull?.id,
         'sprint_id': project.sprints.where((s) => s.name == v['sprint']).firstOrNull?.id,
         'priority': v['priority'],
@@ -158,6 +206,7 @@ extension PhRemote on PhStore {
         'estimated_hours': _positiveOrNull(v['estimatedHours']),
         'story_points': int.tryParse('${v['storyPoints'] ?? ''}'),
       };
+  }
 
   /// Buat task. API selalu menaruh task baru di kolom pertama papan, jadi
   /// status lain dikirim lewat update setelahnya.
@@ -566,6 +615,7 @@ extension PhRemote on PhStore {
         milestone: '${j['milestone'] ?? ''}',
         leadId: _userId(j['lead'], j['lead_id']),
         priority: '${j['priority'] ?? ''}',
+        createdBy: _userId(j['creator'], j['created_by']),
       );
 
   Risk _risk(Map<String, dynamic> j) => Risk(
@@ -841,6 +891,16 @@ extension PhRemote on PhStore {
   }
 
   // ------------------------------------------------------------ pengguna
+
+  /// `read_only` dari `/auth/me`: masa aktif / free trial perusahaan habis.
+  Future<void> _refreshAccess() async {
+    try {
+      final me = await _api.get('/auth/me');
+      if (me is Map && me.containsKey('read_only')) {
+        AccessState.instance.set(me['read_only'] == true || me['read_only'] == 1);
+      }
+    } catch (_) {}
+  }
 
   void _registerMe() {
     final me = AuthRepository.instance.currentUser;
@@ -1137,6 +1197,7 @@ extension PhRemote on PhStore {
       due: due.isEmpty ? '-' : fmtDate(due),
       status: '${j['status'] ?? 'todo'}',
       assignedTo: _userId(j['assignee'], j['assigned_to']),
+      assigneeIds: _taskAssigneeIds(j),
       createdBy: _userId(j['creator'], j['created_by']),
       milestone: milestone,
       sprint: j['sprint'] is Map ? '${j['sprint']['name']}' : p.sprints.where((s) => s.id == _int(j['sprint_id'])).firstOrNull?.name ?? '',
@@ -1149,6 +1210,20 @@ extension PhRemote on PhStore {
     );
   }
 
+  /// Assignee task: anggota (`members`) + assignee utama, assignee utama di depan.
+  List<String> _taskAssigneeIds(Map<String, dynamic> j) {
+    final primary = _userId(j['assignee'], j['assigned_to']);
+    final ids = <String>[if (primary.isNotEmpty) primary];
+    final members = j['members'];
+    if (members is List) {
+      for (final m in members) {
+        final id = m is Map ? '${m['id'] ?? ''}' : '$m';
+        if (id.isNotEmpty && id != 'null' && !ids.contains(id)) ids.add(id);
+      }
+    }
+    return ids;
+  }
+
   void _copyTask(TaskEntry from, TaskEntry to) {
     to
       ..title = from.title
@@ -1156,6 +1231,7 @@ extension PhRemote on PhStore {
       ..due = from.due
       ..status = from.status
       ..assignedTo = from.assignedTo
+      ..assigneeIds = from.assigneeIds
       ..milestone = from.milestone
       ..sprint = from.sprint
       ..startDate = from.startDate

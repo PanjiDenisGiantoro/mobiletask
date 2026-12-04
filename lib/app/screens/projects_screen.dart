@@ -3,6 +3,7 @@ import 'package:flutter_typeahead/flutter_typeahead.dart';
 import '../l10n/app_strings.dart';
 import '../utils/ph_format.dart';
 import 'ph_forms_project.dart';
+import '../data/ph_models.dart';
 import '../data/ph_remote.dart';
 import '../data/ph_store.dart';
 import 'package:go_router/go_router.dart';
@@ -43,31 +44,51 @@ class _ProjectsScreenState extends State<ProjectsScreen>
 
   /// Daftar proyek dibaca dari [PhStore] (tabel projects) supaya proyek baru
   /// dan hasil ubah dari Detail Proyek langsung tampil di sini.
-  List<Map<String, dynamic>> get _projects => PhStore.instance.projects.map((p) {
-        final (deadlineLabel, deadlineColor) = _deadlineInfo(p.endDate);
-        return <String, dynamic>{
-          'id': p.id,
-          'title': p.name,
-          'category': p.category,
-          'logoUrl': p.logoUrl,
-          'progress': p.totalTasks > 0 ? p.doneTasks / p.totalTasks : p.progress / 100,
-          'totalTasks': p.totalTasks,
-          'doneTasks': p.doneTasks,
-          'memberColors': p.memberColors.map(Color.new).toList(),
-          'teamCount': p.members.length,
-          'dueDate': fmtDate(p.endDate),
-          'deadlineLabel': deadlineLabel,
-          'deadlineColor': deadlineColor,
-          'status': p.status,
-        };
-      }).toList();
+  List<Map<String, dynamic>> get _projects => PhStore.instance.projects.map(_toCardData).toList();
+
+  Map<String, dynamic> _toCardData(Project p) {
+    final (deadlineLabel, deadlineColor) = _deadlineInfo(p.endDate);
+    return <String, dynamic>{
+      'id': p.id,
+      'title': p.name,
+      'category': p.category,
+      'logoUrl': p.logoUrl,
+      'progress': p.totalTasks > 0 ? p.doneTasks / p.totalTasks : p.progress / 100,
+      'totalTasks': p.totalTasks,
+      'doneTasks': p.doneTasks,
+      'memberColors': p.memberColors.map(Color.new).toList(),
+      'teamCount': p.members.length,
+      'dueDate': fmtDate(p.endDate),
+      'deadlineLabel': deadlineLabel,
+      'deadlineColor': deadlineColor,
+      'status': p.status,
+    };
+  }
+
+  /// Tab "Arsip": project yang diarsipkan (dimuat dari server saat tab dibuka).
+  List<Map<String, dynamic>> get _archivedFiltered => PhStore.instance.archivedProjects
+      .map(_toCardData)
+      .where((p) =>
+          p['title'].toString().toLowerCase().contains(_searchQuery.toLowerCase()) &&
+          (_categoryFilter == null || p['category'] == _categoryFilter))
+      .toList();
+
+  static const _archiveTab = 5;
 
   bool get _loading => PhStore.instance.syncing && PhStore.instance.projects.isEmpty;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this)
+      ..addListener(() {
+        final store = PhStore.instance;
+        if (_tabController.index == _archiveTab && !_tabController.indexIsChanging && !store.archivedLoading) {
+          store.loadArchivedProjects().catchError((Object e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+          });
+        }
+      });
     PhStore.instance.addListener(_onStoreChanged);
     PhStore.instance.loadFavoriteProjects();
     if (!PhStore.instance.synced) PhStore.instance.sync();
@@ -134,6 +155,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
             Tab(text: 'Active'),
             Tab(text: 'On Hold'),
             Tab(text: 'Completed'),
+            Tab(text: 'Arsip'),
           ],
         ),
         actions: [
@@ -185,6 +207,9 @@ class _ProjectsScreenState extends State<ProjectsScreen>
                       _buildProjectList(_filtered('active')),
                       _buildProjectList(_filtered('on_hold')),
                       _buildProjectList(_filtered('completed')),
+                      PhStore.instance.archivedLoading && PhStore.instance.archivedProjects.isEmpty
+                          ? const SkeletonList(itemHeight: 96)
+                          : _buildProjectList(_archivedFiltered, archived: true),
                     ],
                   ),
           ),
@@ -442,17 +467,18 @@ class _ProjectsScreenState extends State<ProjectsScreen>
     );
   }
 
-  Widget _buildProjectList(List<Map<String, dynamic>> list) {
+  Widget _buildProjectList(List<Map<String, dynamic>> list, {bool archived = false}) {
+    final Future<void> Function() refresh = archived ? PhStore.instance.loadArchivedProjects : PhStore.instance.sync;
     if (list.isEmpty) {
       return RefreshIndicator(
-        onRefresh: PhStore.instance.sync,
+        onRefresh: refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(top: 120),
           children: [
             const Icon(Icons.folder_off_outlined, size: 56, color: AppColors.grey400),
             const SizedBox(height: AppSpacing.sm),
-            Text(PhStore.instance.syncError ?? 'No projects found',
+            Text(archived ? S.tr('Belum ada project yang diarsipkan', 'No archived projects') : (PhStore.instance.syncError ?? 'No projects found'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.grey700, fontSize: 14)),
           ],
@@ -460,12 +486,12 @@ class _ProjectsScreenState extends State<ProjectsScreen>
       );
     }
     return RefreshIndicator(
-      onRefresh: PhStore.instance.sync,
-      child: _gridView ? _buildProjectGrid(list) : _buildProjectListView(list),
+      onRefresh: refresh,
+      child: _gridView ? _buildProjectGrid(list, archived: archived) : _buildProjectListView(list, archived: archived),
     );
   }
 
-  Widget _buildProjectListView(List<Map<String, dynamic>> list) {
+  Widget _buildProjectListView(List<Map<String, dynamic>> list, {bool archived = false}) {
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
@@ -481,7 +507,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         final pid = p['id'] as int;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => context.push('/project/$pid'),
+          onTap: () => archived ? _showArchivedSheet(pid) : context.push('/project/$pid'),
           child: ProjectCard(
             title: p['title'],
             logoUrl: p['logoUrl'],
@@ -503,7 +529,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
 
   /// Grid responsif: jumlah kolom menyesuaikan lebar layar (HP ~2 kolom,
   /// tablet/layar lebar otomatis lebih banyak kolom).
-  Widget _buildProjectGrid(List<Map<String, dynamic>> list) {
+  Widget _buildProjectGrid(List<Map<String, dynamic>> list, {bool archived = false}) {
     return GridView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
@@ -524,7 +550,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         final pid = p['id'] as int;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => context.push('/project/$pid'),
+          onTap: () => archived ? _showArchivedSheet(pid) : context.push('/project/$pid'),
           child: ProjectGridCard(
             title: p['title'],
             logoUrl: p['logoUrl'],
@@ -541,5 +567,55 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         );
       },
     );
+  }
+
+  /// Project arsip tidak dibuka detailnya; hanya bisa diaktifkan kembali.
+  Future<void> _showArchivedSheet(int pid) async {
+    final store = PhStore.instance;
+    final p = store.archivedProjects.where((e) => e.id == pid).firstOrNull;
+    if (p == null) return;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                const Icon(Icons.inventory_2_outlined, color: AppColors.grey700),
+                const SizedBox(width: 10),
+                Expanded(child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+              ]),
+              const SizedBox(height: 10),
+              Text(
+                S.tr('Project ini diarsipkan. Task dan datanya disembunyikan dari daftar, dan project arsip tetap dihitung ke batas project paket.',
+                    'This project is archived. Its tasks and data are hidden, and archived projects still count toward your plan\'s project limit.'),
+                style: const TextStyle(fontSize: 13, height: 1.45, color: AppColors.grey700),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  icon: const Icon(Icons.unarchive_outlined),
+                  label: Text(S.tr('Aktifkan Kembali', 'Restore Project')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await store.unarchiveProject(p);
+      messenger.showSnackBar(SnackBar(content: Text(S.tr('Project diaktifkan kembali', 'Project restored'))));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 }

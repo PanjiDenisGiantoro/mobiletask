@@ -64,7 +64,7 @@ void openTaskForm(BuildContext context, {required Project project, TaskEntry? ta
         PhField('description', 'Deskripsi', type: _area, initial: t?.description),
         PhField('milestone', 'Milestone', type: _sel, options: [('', 'Tanpa milestone'), for (final m in project.milestones) (m.title, m.title)], initial: t?.milestone ?? ''),
         PhField('sprint', 'Sprint', type: _sel, options: [('', 'Tanpa sprint'), for (final s in project.sprints) (s.name, s.name)], initial: t?.sprint ?? ''),
-        PhField('assignedTo', 'Ditugaskan ke', type: _sel, options: [('', 'Belum ditugaskan'), ..._staffOptions()], initial: t?.assignedTo ?? ''),
+        PhField('assigneeIds', 'Ditugaskan ke', type: PhFieldType.multi, hint: 'Bisa lebih dari satu; yang pertama jadi assignee utama', options: _staffOptions(), initial: <String>[...?t?.assigneeIds]),
         PhField('priority', 'Prioritas', type: _sel, options: statusOptions('priority').where((e) => e.$1 != 'critical').toList(), initial: t == null ? 'medium' : priorityKey(t.priority)),
         PhField('status', 'Kolom / status', type: _sel, options: statusOptions('task'), initial: t?.status ?? 'todo'),
         PhField('startDate', 'Tanggal mulai', type: _date, initial: t?.startDate),

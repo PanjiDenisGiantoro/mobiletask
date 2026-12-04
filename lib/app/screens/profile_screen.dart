@@ -131,7 +131,7 @@ class ProfileScreen extends StatelessWidget {
         .join(', ');
 
     final projCount = PhStore.instance.projects.length;
-    final taskCount = TaskRepository.instance.tasks.where((t) => t.assignedTo == PhStore.meId).length;
+    final taskCount = TaskRepository.instance.tasks.where((t) => t.isAssignedTo(PhStore.meId)).length;
     final teamCount = PhStore.instance.projects.where((p) => p.members.any((m) => m.userId == PhStore.meId)).length;
 
     return Padding(

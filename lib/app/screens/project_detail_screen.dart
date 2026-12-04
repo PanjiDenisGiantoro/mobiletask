@@ -102,6 +102,25 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> with SingleTi
     if (ok) await _run(action, '${what[0].toUpperCase()}${what.substring(1)} dihapus');
   }
 
+  /// Project tidak bisa dihapus, hanya diarsipkan (sama dengan web).
+  Future<void> _confirmArchive(Project p) async {
+    final ok = await phConfirm(
+      context,
+      title: 'Arsipkan Proyek?',
+      message: '"${p.name}" akan disembunyikan dari daftar proyek. Proyek arsip tetap dihitung ke batas proyek paket dan bisa diaktifkan lagi dari tab Arsip.',
+      confirm: 'Arsipkan',
+    );
+    if (!ok || !mounted) return;
+    try {
+      await _store.archiveProject(p);
+      if (!mounted) return;
+      phToast(context, 'Proyek diarsipkan');
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) phToast(context, '$e');
+    }
+  }
+
   @override
   void dispose() {
     _tab.dispose();
@@ -136,7 +155,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> with SingleTi
               Expanded(child: Text(_tab.index == 0 ? p.name : _tabs[_tab.index], maxLines: 1, overflow: TextOverflow.ellipsis)),
             ],
           ),
-          actions: [IconButton(tooltip: 'Ubah proyek', icon: const Icon(Icons.edit_outlined), onPressed: () => openProjectForm(context, project: p))],
+          actions: [
+            IconButton(tooltip: 'Ubah proyek', icon: const Icon(Icons.edit_outlined), onPressed: () => openProjectForm(context, project: p)),
+            IconButton(tooltip: 'Arsipkan proyek', icon: const Icon(Icons.inventory_2_outlined), onPressed: () => _confirmArchive(p)),
+          ],
         ),
         body: TabBarView(
           controller: _tab,
@@ -688,7 +710,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> with SingleTi
                       ],
                     ),
                   ),
-                  Text('${tasks.where((t) => t.assignedTo == m.userId).length} Task', style: const TextStyle(fontSize: 11.5, color: AppColors.grey700)),
+                  Text('${tasks.where((t) => t.isAssignedTo(m.userId)).length} Task', style: const TextStyle(fontSize: 11.5, color: AppColors.grey700)),
                 ]),
               ),
             if (remaining > 0)
@@ -1800,7 +1822,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> with SingleTi
       for (final url in (user?.images ?? const <String>[]))
         if (!m.images.contains(url)) url,
     ];
-    final tasks = TaskRepository.instance.tasks.where((t) => t.projectId == p.id && t.assignedTo == m.userId).toList();
+    final tasks = TaskRepository.instance.tasks.where((t) => t.projectId == p.id && t.isAssignedTo(m.userId)).toList();
     final done = tasks.where((t) => t.done).length;
     final total = tasks.length;
     final percent = total > 0 ? (done / total * 100).round() : 0;

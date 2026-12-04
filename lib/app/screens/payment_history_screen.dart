@@ -787,9 +787,22 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
             ),
             Expanded(
               flex: 2,
-              child: Text(
-                o.amountLabel.isNotEmpty ? o.amountLabel : rp(o.amount),
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    o.amountLabel.isNotEmpty ? o.amountLabel : rp(o.amount),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                  ),
+                  if (o.discount > 0)
+                    Text(
+                      '${o.promoName.isNotEmpty ? o.promoName : 'Promo'} −${rp(o.discount)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
+                    ),
+                ],
               ),
             ),
             Expanded(
@@ -885,6 +898,23 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
                   Text(fmtDateTime(o.createdAt), style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8))),
               ],
             ),
+            if (o.discount > 0) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Icon(Icons.local_offer_outlined, size: 13, color: Color(0xFF15803D)),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      'Promo ${o.promoName.isNotEmpty ? o.promoName : '-'} · potongan ${rp(o.discount)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
             const Divider(height: 1, color: Color(0xFFF1F5F9)),
             const SizedBox(height: 10),
@@ -977,10 +1007,37 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   BillingQuote? _quote;
   bool _quoteLoading = false;
 
+  /// Kode promo yang sedang dipakai di quote/checkout (kosong = promo otomatis saja).
+  final _promoCtrl = TextEditingController();
+  String _promoCode = '';
+
   @override
   void initState() {
     super.initState();
     _init();
+  }
+
+  @override
+  void dispose() {
+    _promoCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyPromo() {
+    FocusScope.of(context).unfocus();
+    setState(() => _promoCode = _promoCtrl.text.trim().toUpperCase());
+    _refreshQuote();
+  }
+
+  /// Jumlah user berubah → pilih otomatis paket yang rentang usernya cocok (sama dengan web /daftar).
+  void _setUsers(int users) {
+    _users = users.clamp(1, 99999);
+    final current = _repo.packages.where((p) => p.id == _selectedPkgId).firstOrNull;
+    bool fits(BillingPackage p) => _users >= p.minUsers && (p.maxUsers == null || _users <= p.maxUsers!);
+    if (current != null && !current.isCustom && !fits(current)) {
+      final match = _repo.packages.where((p) => !p.isCustom && fits(p)).firstOrNull;
+      if (match != null) _selectedPkgId = match.id;
+    }
   }
 
   Future<void> _init() async {
@@ -1016,7 +1073,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
     if (pkgId == null) return;
     setState(() => _quoteLoading = true);
     try {
-      final q = await _repo.fetchQuote(pkgId, users: _users, cycle: _cycle);
+      final q = await _repo.fetchQuote(pkgId, users: _users, cycle: _cycle, promoCode: _promoCode);
       if (mounted) setState(() => _quote = q);
     } catch (e) {
       if (mounted) phToast(context, '$e');
@@ -1038,6 +1095,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
         users: _users,
         cycle: _cycle,
         paymentMethod: _selectedMethod,
+        promoCode: _promoCode,
       );
       if (mounted) Navigator.of(context).pop(res);
     } catch (e) {
@@ -1123,10 +1181,14 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                                                   PhPill('Paket Anda', fg: const Color(0xFF15803D), bg: const Color(0xFFECFDF5)),
                                                 if (pkg.isPopular)
                                                   PhPill('Populer', fg: const Color(0xFF2563EB), bg: const Color(0xFFDBEAFE)),
+                                                if (pkg.isCustom)
+                                                  PhPill('Custom', fg: const Color(0xFF7C3AED), bg: const Color(0xFFF3E8FF)),
                                               ],
                                             ),
                                             if (pkg.tagline.isNotEmpty)
                                               Text(pkg.tagline, style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B))),
+                                            const SizedBox(height: 3),
+                                            Text(pkg.quotaLabel, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569))),
                                           ],
                                         ),
                                       ),
@@ -1169,7 +1231,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                                       visualDensity: VisualDensity.compact,
                                       onPressed: _users > 1
                                           ? () {
-                                              setState(() => _users--);
+                                              setState(() => _setUsers(_users - 1));
                                               _refreshQuote();
                                             }
                                           : null,
@@ -1179,7 +1241,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                                     IconButton(
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () {
-                                        setState(() => _users++);
+                                        setState(() => _setUsers(_users + 1));
                                         _refreshQuote();
                                       },
                                       icon: const Icon(Icons.add_rounded, size: 18),
@@ -1190,7 +1252,49 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                             ],
                           ),
                           const SizedBox(height: 14),
-                          const Text('3. Metode Pembayaran', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                          const Text('3. Kode Promo (opsional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _promoCtrl,
+                                  textCapitalization: TextCapitalization.characters,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => _applyPromo(),
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.6),
+                                  decoration: InputDecoration(
+                                    hintText: 'Masukkan kode promo',
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                    prefixIcon: const Icon(Icons.local_offer_outlined, size: 18),
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: _quoteLoading ? null : _applyPromo,
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                child: const Text('Pakai'),
+                              ),
+                            ],
+                          ),
+                          if (_promoCode.isNotEmpty && _quote != null && !_quoteLoading)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: _quote!.promoError.isNotEmpty
+                                  ? Text(_quote!.promoError, style: const TextStyle(fontSize: 11.5, color: Color(0xFFDC2626)))
+                                  : Text(
+                                      'Promo ${_quote!.promoName.isNotEmpty ? _quote!.promoName : _promoCode} dipakai · hemat ${rp(_quote!.discount)}',
+                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
+                                    ),
+                            ),
+                          const SizedBox(height: 14),
+                          const Text('4. Metode Pembayaran', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
                           const SizedBox(height: 8),
                           for (final grp in methodsByGroup.entries) ...[
                             Padding(
@@ -1251,9 +1355,16 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                               ),
                               child: Column(
                                 children: [
-                                  _qRow('Harga Paket (${_quote!.users} user)', rp(_quote!.gross)),
+                                  if (_quote!.addon > 0) ...[
+                                    _qRow('Harga User (${_quote!.users} user)', rp(_quote!.usersSubtotal)),
+                                    _qRow('Tambahan Storage & Project', rp(_quote!.addon)),
+                                  ] else
+                                    _qRow('Harga Paket (${_quote!.users} user)', rp(_quote!.gross)),
                                   if (_quote!.discount > 0)
-                                    _qRow('Diskon ${_quote!.promoName}', '- ${rp(_quote!.discount)}'),
+                                    _qRow(
+                                      'Diskon ${_quote!.promoName}${_quote!.promoCode.isNotEmpty ? ' (${_quote!.promoCode})' : ''}',
+                                      '- ${rp(_quote!.discount)}',
+                                    ),
                                   _qRow('PPN (${_quote!.ppnRate}%)', rp(_quote!.ppn)),
                                   if (selectedFee != null) _qRow('Biaya Layanan', rp(selectedFee.fee)),
                                   const Divider(height: 14),

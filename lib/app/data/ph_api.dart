@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'access_state.dart';
 import 'auth_repository.dart';
 import '../l10n/app_strings.dart';
 
@@ -127,6 +128,7 @@ class PhApi {
     if (res.statusCode >= 200 && res.statusCode < 300) return decoded;
 
     if (res.statusCode == 401) unawaited(AuthRepository.instance.handleUnauthorized(token));
+    AccessState.instance.inspect(res.statusCode, decoded);
     final msg = decoded is Map ? _errorMessage(decoded) : null;
     throw ApiException(
       switch (res.statusCode) {

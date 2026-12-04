@@ -111,6 +111,11 @@ class PhStore extends ChangeNotifier {
   int _id = 1000000;
   int nextId() => _id++;
 
+  /// Project yang diarsipkan (`GET /projects?archived=1`), dimuat saat tab Arsip dibuka.
+  /// Project tidak bisa dihapus, hanya diarsipkan; arsip tetap dihitung ke limit paket.
+  final List<Project> archivedProjects = [];
+  bool archivedLoading = false;
+
   Project? projectById(int id) {
     for (final p in projects) {
       if (p.id == id) return p;
@@ -139,6 +144,7 @@ class PhStore extends ChangeNotifier {
   /// Kosongkan data server saat logout supaya akun berikutnya tidak melihatnya.
   void clearRemote() {
     projects.clear();
+    archivedProjects.clear();
     tickets.clear();
     requests.clear();
     approvals.clear();
