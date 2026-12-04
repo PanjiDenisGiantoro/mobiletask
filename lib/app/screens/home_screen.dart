@@ -14,6 +14,8 @@ import 'projects_screen.dart';
 import 'tasks_screen.dart';
 import 'profile_screen.dart';
 import 'hris_screens.dart';
+import '../data/admin_api_repository.dart';
+import '../data/ph_api.dart';
 import '../data/auth_repository.dart';
 import '../data/billing_repository.dart';
 import '../data/chat_remote.dart';
@@ -93,21 +95,21 @@ class _HomeScreenState extends State<HomeScreen> {
               title: 'Pengajuan',
               entries: [
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/calendar.svg',
+                  icon: Icons.event_available_outlined,
                   label: 'Ajukan Cuti',
-                  accent: AppColors.heroStart,
+                  accent: const Color(0xFF06B6D4),
                   onTap: () => pushLater('/leave'),
                 ),
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/deadline.svg',
+                  icon: Icons.more_time_outlined,
                   label: 'Ajukan Lembur',
-                  accent: AppColors.heroStart,
+                  accent: const Color(0xFFF59E0B),
                   onTap: () => pushLater('/overtime'),
                 ),
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/file_management.svg',
+                  icon: Icons.request_quote_outlined,
                   label: 'Klaim Reimburse',
-                  accent: AppColors.heroStart,
+                  accent: const Color(0xFF10B981),
                   onTap: () => pushLater('/reimburse'),
                 ),
               ],
@@ -920,6 +922,7 @@ class _DashboardBodyState extends State<_DashboardBody> {
         BillingRepository.instance.subscription == null) {
       BillingRepository.instance.fetchSubscription();
     }
+    _loadRecentLogs();
     // Rentang halaman besar & semu-tak-terbatas supaya carousel bisa digeser
     // terus ke kiri maupun kanan. 4992 habis dibagi 1–4 (jumlah proyek
     // favorit yang mungkin), jadi halaman awal selalu proyek pertama.
@@ -1056,33 +1059,33 @@ class _DashboardBodyState extends State<_DashboardBody> {
               title: 'Lainnya',
               entries: [
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/human_source.svg',
+                  icon: Icons.manage_accounts_outlined,
                   label: 'Role',
-                  accent: AppColors.primary600,
+                  accent: const Color(0xFF7C3AED),
                   onTap: () => pushLater('/roles'),
                 ),
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/folder_secure.svg',
+                  icon: Icons.admin_panel_settings_outlined,
                   label: 'Permission',
-                  accent: AppColors.primary600,
+                  accent: const Color(0xFFF59E0B),
                   onTap: () => pushLater('/permissions'),
                 ),
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/timeline.svg',
+                  icon: Icons.history_edu_outlined,
                   label: 'Activity Log',
-                  accent: AppColors.info,
+                  accent: const Color(0xFF06B6D4),
                   onTap: () => pushLater('/activity-logs'),
                 ),
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/revenue.svg',
+                  icon: Icons.receipt_long_outlined,
                   label: 'Invoices',
-                  accent: AppColors.success,
+                  accent: const Color(0xFF10B981),
                   onTap: () => pushLater('/invoices'),
                 ),
                 _MoreMenuEntry(
-                  svgAsset: 'assets/icons/illustrations/gear.svg',
+                  icon: Icons.settings_outlined,
                   label: 'Admin & Pengaturan',
-                  accent: AppColors.grey700,
+                  accent: const Color(0xFFF97316),
                   onTap: () => pushLater('/admin-settings'),
                 ),
               ],
@@ -1093,7 +1096,37 @@ class _DashboardBodyState extends State<_DashboardBody> {
     );
   }
 
+  /// 5 log aktivitas terbaru untuk kartu "Log Activity". Endpoint butuh izin
+  /// `manage permissions`; kalau ditolak (403) kartunya disembunyikan.
+  List<ApiActivityLog>? _recentLogs;
+  bool _logsHidden = false;
+  String? _logsError;
+
+  Future<void> _loadRecentLogs() async {
+    try {
+      final page = await AdminApiRepository.instance.fetchActivityLogs(perPage: 5);
+      if (!mounted) return;
+      setState(() {
+        _recentLogs = page.data.take(5).toList();
+        _logsError = null;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.statusCode == 403) {
+          _logsHidden = true;
+        } else {
+          _logsError = e.message;
+          _recentLogs ??= const [];
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _recentLogs ??= const []);
+    }
+  }
+
   Future<void> _onRefresh() => Future.wait([
+        _loadRecentLogs(),
         PhStore.instance.sync(),
         ChatRepository.instance.loadInbox(),
         if (AuthRepository.instance.currentUser?.isAdmin ?? false)
@@ -1144,6 +1177,10 @@ class _DashboardBodyState extends State<_DashboardBody> {
                   _buildRecentTicketsCard(),
                   const SizedBox(height: AppSpacing.md),
                   _buildUpcomingDeadlinesCard(),
+                  if (!_logsHidden) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    _buildActivityLogCard(),
+                  ],
                 ],
               ),
             ),
@@ -2790,6 +2827,104 @@ class _DashboardBodyState extends State<_DashboardBody> {
     );
   }
 
+  /// Kartu "Log Activity" paling bawah: 5 aktivitas terbaru + View all ke `/activity-logs`.
+  Widget _buildActivityLogCard() {
+    final logs = _recentLogs;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: AppShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.history_rounded, size: 18, color: Color(0xFF0284C7)),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Log Activity', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.grey900)),
+                    Text('Aktivitas terbaru di workspace', style: TextStyle(fontSize: 11.5, color: AppColors.grey500)),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () => context.push('/activity-logs'),
+                child: const Text('View all', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (logs == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+            )
+          else if (logs.isEmpty)
+            Text(_logsError ?? 'Belum ada catatan aktivitas.', style: const TextStyle(fontSize: 12.5, color: AppColors.grey500))
+          else
+            for (var i = 0; i < logs.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: Color(0xFFF1F5F9)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 15,
+                      backgroundColor: AppColors.primary50,
+                      child: Text(
+                        initials(logs[i].causerName),
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: AppColors.primary700),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${logs[i].causerName} · ${logs[i].description}${logs[i].subjectName.isNotEmpty ? ' "${logs[i].subjectName}"' : ''}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.grey900),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            fmtDateTime(logs[i].createdAt),
+                            style: const TextStyle(fontSize: 11, color: AppColors.grey500),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (logs[i].logLabel.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      PhPill(logs[i].logLabel, fg: AppColors.primary700, bg: AppColors.primary50),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+
   /// 6. Kartu "Upcoming Deadlines" (`Milestone target schedules`).
   Widget _buildUpcomingDeadlinesCard() {
     final items = <(Project, Milestone)>[];
@@ -3069,13 +3204,15 @@ class _DashboardBodyState extends State<_DashboardBody> {
 }
 
 class _MoreMenuEntry {
-  final String svgAsset;
+  final IconData icon;
   final String label;
+
+  /// Warna kedua (tema menu); ikon utamanya selalu biru brand.
   final Color accent;
   final VoidCallback onTap;
 
   const _MoreMenuEntry({
-    required this.svgAsset,
+    required this.icon,
     required this.label,
     required this.accent,
     required this.onTap,
@@ -3185,15 +3322,30 @@ class _MoreMenuTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs + 2),
         child: Row(
           children: [
+            // Ikon dua warna seragam: garis biru brand + bulatan warna tema menu.
             Container(
-              width: 34,
-              height: 34,
-              padding: const EdgeInsets.all(6),
+              width: 40,
+              height: 40,
               decoration: BoxDecoration(
-                color: entry.accent.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
+                color: AppColors.heroStart.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.heroStart.withValues(alpha: 0.14)),
               ),
-              child: SvgPicture.asset(entry.svgAsset, fit: BoxFit.contain),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    right: 7,
+                    bottom: 7,
+                    child: Container(
+                      width: 15,
+                      height: 15,
+                      decoration: BoxDecoration(color: entry.accent.withValues(alpha: 0.6), shape: BoxShape.circle),
+                    ),
+                  ),
+                  Icon(entry.icon, size: 22, color: AppColors.heroStart),
+                ],
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
